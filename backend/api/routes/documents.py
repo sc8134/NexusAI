@@ -18,7 +18,7 @@ from sqlalchemy.orm import selectinload
 
 from core.config import settings
 from core.database import get_db
-from core.exceptions import raise_not_found, raise_forbidden, raise_validation_error
+from core.exceptions import raise_not_found, raise_forbidden, raise_validation_error, raise_conflict
 from core.logging import api_logger, storage_logger
 from api.dependencies import get_current_user, get_workspace, get_pagination
 from models.user import User
@@ -31,6 +31,7 @@ from schemas.document import (
     DocumentStatusResponse,
 )
 from schemas.common import PaginatedResponse
+from workers.document_worker import get_document_worker
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -195,8 +196,31 @@ async def upload_document(
         size=len(content),
     )
     
-    # TODO: Queue document processing job
-    # This will be implemented in Phase 2 with the worker system
+    # Queue document for background processing
+    try:
+        worker = get_document_worker()
+        job_id = await worker.process_document(document.id, workspace_id)
+        
+        # Update document with job ID
+        document.metadata_ = {
+            **(document.metadata_ or {}),
+            "processing_job_id": job_id,
+        }
+        await db.commit()
+        
+        storage_logger.info(
+            "document_processing_queued",
+            document_id=str(document.id),
+            job_id=job_id,
+        )
+    except Exception as e:
+        # Log but don't fail upload if queueing fails
+        storage_logger.error(
+            "document_queue_failed",
+            document_id=str(document.id),
+            error=str(e),
+        )
+        # Document stays in PENDING status, can be retried manually
     
     return DocumentUploadResponse(
         id=document.id,
@@ -402,6 +426,84 @@ async def get_document_status(
         chunk_count=document.chunk_count,
         created_at=document.created_at,
         updated_at=document.updated_at,
+    )
+
+
+@router.post("/{document_id}/reprocess", response_model=DocumentUploadResponse)
+async def reprocess_document(
+    document_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """
+    Reprocess a document (re-parse, re-chunk, re-embed).
+    
+    Useful when processing failed or after configuration changes.
+    """
+    result = await db.execute(
+        select(Document).where(Document.id == document_id)
+    )
+    document = result.scalar_one_or_none()
+    
+    if not document:
+        raise_not_found("Document", document_id)
+    
+    # Verify workspace access
+    workspace = await db.execute(
+        select(Workspace).where(Workspace.id == document.workspace_id)
+    )
+    workspace = workspace.scalar_one_or_none()
+    
+    if not workspace:
+        raise_not_found("Workspace", document.workspace_id)
+    
+    from models.workspace import WorkspaceMember
+    is_owner = workspace.owner_id == current_user.id
+    is_member = False
+    if not is_owner:
+        member = await db.execute(
+            select(WorkspaceMember).where(
+                WorkspaceMember.workspace_id == workspace.id,
+                WorkspaceMember.user_id == current_user.id,
+            )
+        )
+        is_member = member.scalar_one_or_none() is not None
+    
+    if not (is_owner or is_member):
+        raise_forbidden("Access denied to this document")
+    
+    # Queue for reprocessing
+    try:
+        worker = get_document_worker()
+        job_id = await worker.reprocess_document(document.id, workspace.id)
+        
+        # Update document status
+        document.status = DocumentStatus.PENDING
+        document.error_message = None
+        document.metadata_ = {
+            **(document.metadata_ or {}),
+            "processing_job_id": job_id,
+        }
+        await db.commit()
+        
+        storage_logger.info(
+            "document_reprocessing_queued",
+            document_id=str(document.id),
+            job_id=job_id,
+        )
+    except Exception as e:
+        storage_logger.error(
+            "document_requeue_failed",
+            document_id=str(document.id),
+            error=str(e),
+        )
+        raise HTTPException(status_code=500, detail="Failed to queue reprocessing")
+    
+    return DocumentUploadResponse(
+        id=document.id,
+        filename=document.filename,
+        status=document.status.value,
+        message="Document queued for reprocessing.",
     )
 
 

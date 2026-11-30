@@ -3,7 +3,7 @@ Main API router combining all route modules.
 """
 from fastapi import APIRouter
 
-from api.routes import auth_router, workspaces_router, documents_router
+from api.routes import auth_router, workspaces_router, documents_router, search_router
 
 api_router = APIRouter()
 
@@ -11,6 +11,7 @@ api_router = APIRouter()
 api_router.include_router(auth_router, prefix="/auth", tags=["Authentication"])
 api_router.include_router(workspaces_router, prefix="/workspaces", tags=["Workspaces"])
 api_router.include_router(documents_router, prefix="/documents", tags=["Documents"])
+api_router.include_router(search_router, prefix="/search", tags=["Search"])
 
 
 @api_router.get("/health", tags=["Health"])
