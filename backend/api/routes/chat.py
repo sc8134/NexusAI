@@ -15,8 +15,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from mock.store import conversations, messages
+from core.logging import get_logger
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
+logger = get_logger(__name__)
 
 _FALLBACK_MSG = (
     "LLM not connected. Start Ollama and run 'ollama pull qwen3:8b' to enable AI responses. "
@@ -163,20 +165,21 @@ async def chat(request: ChatRequest):
             if m["role"] in ("user", "assistant")
         ]
 
-        # Context retrieval (best-effort)
+        # Context retrieval (best-effort, only when workspace_id is a valid UUID)
         context = ""
         if request.use_context:
             try:
+                from uuid import UUID as _UUID
                 from services.vector_search import get_vector_search_service
                 from ai.context_retrieval import ContextRetriever, RetrievalConfig
-                from uuid import UUID as _UUID
 
+                ws_uuid = _UUID(request.workspace_id)
                 vs = get_vector_search_service()
                 retriever = ContextRetriever(vector_search=vs)
                 cfg = RetrievalConfig(max_context_tokens=4000)
                 search_resp = await vs.search(
                     query=request.message,
-                    workspace_id=_UUID(request.workspace_id) if len(request.workspace_id) == 36 else None,
+                    workspace_id=ws_uuid,
                     search_type=cfg.search_type,
                     limit=cfg.max_context_chunks * 2,
                 )
@@ -186,13 +189,16 @@ async def chat(request: ChatRequest):
                 context_chunks = [
                     {
                         "document": cc.document.original_filename,
-                        "score": cc.score,
+                        "score": round(cc.score, 4),
                         "chunk_index": cc.chunk.chunk_index,
                     }
                     for cc in context_chunks_obj
                 ]
-            except Exception:
+            except (ValueError, ImportError):
+                # workspace_id not a UUID (mock id like "ws-1") or service not available
                 pass
+            except Exception as exc:
+                logger.debug("context_retrieval_skipped", reason=str(exc))
 
         from ai.providers.ollama import ChatMessage as _CM
         default_system = "You are NexusAI, a personal intelligence assistant. Answer helpfully."
@@ -205,9 +211,10 @@ async def chat(request: ChatRequest):
         llm_resp = await provider.chat(llm_messages, llm_config)
         reply = llm_resp.content
         tokens_used = llm_resp.tokens_prompt + llm_resp.tokens_completion
-    except Exception:
-        # LLM unavailable — fallback already set
-        pass
+    except (ImportError, ConnectionError, TimeoutError) as exc:
+        logger.info("llm_unavailable", reason=str(exc))
+    except Exception as exc:
+        logger.warning("llm_failed", error=str(exc))
 
     assistant_msg = {
         "id": f"msg-{uuid4().hex[:8]}",

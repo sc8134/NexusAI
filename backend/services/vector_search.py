@@ -474,47 +474,45 @@ class VectorSearchService:
         k: int = 60,
     ) -> list[SearchResult]:
         """
-        Combine results using Reciprocal Rank Fusion.
-        
-        RRF score = sum(1 / (k + rank)) for each result list.
+        Combine results using Reciprocal Rank Fusion (RRF).
+
+        RRF score = sum(1 / (k + rank)) across each ranked list.
+        This is rank-based so raw score scales don't matter — no normalization needed.
+        k=60 is the standard constant that dampens the effect of high ranks.
         """
-        # Create maps of chunk_id -> (result, rank)
-        sem_map = {r.chunk.id: (r, i + 1) for i, r in enumerate(semantic_results)}
-        kw_map = {r.chunk.id: (r, i + 1) for i, r in enumerate(keyword_results)}
-        
-        # All unique chunk IDs
+        # Map chunk_id -> (best result object, 1-based rank in that list)
+        sem_map: dict = {r.chunk.id: (r, i + 1) for i, r in enumerate(semantic_results)}
+        kw_map:  dict = {r.chunk.id: (r, i + 1) for i, r in enumerate(keyword_results)}
+
         all_ids = set(sem_map.keys()) | set(kw_map.keys())
-        
-        # Calculate RRF scores
-        scored_results = []
+
+        scored: list[SearchResult] = []
         for chunk_id in all_ids:
-            score = 0.0
+            rrf_score = 0.0
             result = None
-            
+
             if chunk_id in sem_map:
-                result, rank = sem_map[chunk_id]
-                score += 1.0 / (k + rank)
-            
+                r, rank = sem_map[chunk_id]
+                rrf_score += 1.0 / (k + rank)
+                result = r
+
             if chunk_id in kw_map:
-                kw_result, rank = kw_map[chunk_id]
-                score += 1.0 / (k + rank)
+                r, rank = kw_map[chunk_id]
+                rrf_score += 1.0 / (k + rank)
                 if result is None:
-                    result = kw_result
-            
-            if result:
-                # Create new result with fused score
-                scored_results.append(SearchResult(
+                    result = r
+
+            if result is not None:
+                scored.append(SearchResult(
                     chunk=result.chunk,
                     document=result.document,
-                    score=score,
+                    score=rrf_score,
                     search_type="hybrid",
-                    rank=0,  # Will be set after sorting
+                    rank=0,  # Set by caller after sorting
                 ))
-        
-        # Sort by RRF score descending
-        scored_results.sort(key=lambda x: x.score, reverse=True)
-        
-        return scored_results
+
+        scored.sort(key=lambda x: x.score, reverse=True)
+        return scored
     
     async def search(
         self,

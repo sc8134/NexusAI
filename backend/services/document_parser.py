@@ -151,7 +151,6 @@ class DOCXParser(DocumentParserBase):
             stream.seek(0)
             doc = docx.Document(stream)
 
-            text_parts = []
             metadata = {
                 "file_name": filename,
                 "paragraph_count": len(doc.paragraphs),
@@ -168,25 +167,34 @@ class DOCXParser(DocumentParserBase):
                     "created": str(doc.core_properties.created) if doc.core_properties.created else "",
                     "modified": str(doc.core_properties.modified) if doc.core_properties.modified else "",
                 })
+            # Extract text from paragraphs — strip style prefix for clean embedding content
+            # Store style in metadata separately
+            embedding_parts = []  # Clean text for embedding/search
+            display_parts = []    # Styled text for display (kept in metadata)
 
-            # Extract text from paragraphs
             for para in doc.paragraphs:
                 if para.text.strip():
-                    # Include style info for structure awareness
                     style = para.style.name if para.style else "Normal"
-                    text_parts.append(f"[{style}] {para.text}")
+                    clean_text = para.text.strip()
+                    embedding_parts.append(clean_text)
+                    display_parts.append(f"[{style}] {clean_text}")
 
             # Extract text from tables
             for table_idx, table in enumerate(doc.tables):
                 table_text = []
                 for row in table.rows:
-                    row_text = [cell.text for cell in row.cells]
-                    table_text.append(" | ".join(row_text))
+                    row_text = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+                    if row_text:
+                        table_text.append(" | ".join(row_text))
                 if table_text:
-                    text_parts.append(f"[Table {table_idx + 1}]\n" + "\n".join(table_text))
+                    table_block = "\n".join(table_text)
+                    embedding_parts.append(table_block)
+                    display_parts.append(f"[Table {table_idx + 1}]\n{table_block}")
 
-            full_text = "\n\n".join(text_parts)
+            # Content used for embedding is clean (no style prefixes)
+            full_text = "\n\n".join(embedding_parts)
             word_count = len(full_text.split())
+            metadata["display_structure"] = "\n\n".join(display_parts[:50])  # Store first 50 for reference
 
             return ParsedDocument(
                 content=full_text,
