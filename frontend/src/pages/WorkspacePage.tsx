@@ -52,6 +52,7 @@ export function WorkspacePage() {
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [viewDoc, setViewDoc] = useState<Document | null>(null)
 
   // Fetch workspace
   const { data: workspace, isLoading: workspaceLoading } = useQuery({
@@ -253,7 +254,7 @@ export function WorkspacePage() {
               ) : (
                 <div className="space-y-3">
                   {documents.map((doc: Document) => (
-                    <DocumentRow key={doc.id} document={doc} onDelete={() => handleDelete(doc.id, doc.original_filename)} />
+                    <DocumentRow key={doc.id} document={doc} onDelete={() => handleDelete(doc.id, doc.original_filename)} onView={() => setViewDoc(doc)} />
                   ))}
                 </div>
               )}
@@ -269,6 +270,50 @@ export function WorkspacePage() {
           <ChatPanel workspaceId={workspaceId!} />
         </TabsContent>
       </Tabs>
+
+      {/* Document detail dialog */}
+      {viewDoc && (
+        <Dialog open={!!viewDoc} onOpenChange={() => setViewDoc(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-primary" />
+                {viewDoc.original_filename}
+              </DialogTitle>
+              <DialogDescription>Document details</DialogDescription>
+            </DialogHeader>
+            <div className="py-2 space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                <span className="text-muted-foreground">Type</span>
+                <span className="font-medium uppercase">{viewDoc.file_type}</span>
+                <span className="text-muted-foreground">Size</span>
+                <span className="font-medium">{(viewDoc.file_size / 1024).toFixed(1)} KB</span>
+                <span className="text-muted-foreground">Status</span>
+                <span className="font-medium capitalize">{viewDoc.status}</span>
+                <span className="text-muted-foreground">Chunks</span>
+                <span className="font-medium">{viewDoc.chunk_count}</span>
+                <span className="text-muted-foreground">Uploaded</span>
+                <span className="font-medium">{format(new Date(viewDoc.created_at), 'PPpp')}</span>
+                {viewDoc.processed_at && (
+                  <>
+                    <span className="text-muted-foreground">Processed</span>
+                    <span className="font-medium">{format(new Date(viewDoc.processed_at), 'PPpp')}</span>
+                  </>
+                )}
+                {viewDoc.error_message && (
+                  <>
+                    <span className="text-muted-foreground">Error</span>
+                    <span className="text-destructive">{viewDoc.error_message}</span>
+                  </>
+                )}
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setViewDoc(null)}>Close</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }
@@ -289,7 +334,7 @@ function StatCard({ title, value, icon: Icon }: { title: string; value: number |
   )
 }
 
-function DocumentRow({ document, onDelete }: { document: Document; onDelete: () => void }) {
+function DocumentRow({ document, onDelete, onView }: { document: Document; onDelete: () => void; onView: () => void }) {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'indexed': return 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
@@ -326,7 +371,7 @@ function DocumentRow({ document, onDelete }: { document: Document; onDelete: () 
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <button className="p-2 rounded hover:bg-accent text-muted-foreground hover:text-foreground" aria-label="View document">
+        <button className="p-2 rounded hover:bg-accent text-muted-foreground hover:text-foreground" onClick={onView} aria-label="View document">
           <Eye className="h-4 w-4" />
         </button>
         <button className="p-2 rounded hover:bg-accent text-muted-foreground hover:text-destructive" onClick={onDelete} aria-label="Delete document">
