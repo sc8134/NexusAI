@@ -14,15 +14,15 @@
 
 ## What is NexusAI?
 
-NexusAI is not a chatbot. It is a **Personal Intelligence Operating System** — a fully local, privacy-first platform that transforms your documents, notes, projects, and knowledge into an intelligent, searchable, AI-powered workspace.
+NexusAI is not a chatbot. It is a Personal Intelligence Operating System, a fully local, privacy-first platform that turns your documents, notes, projects, and knowledge into an intelligent, searchable, AI-powered workspace.
 
-Instead of asking a generic AI questions, you interact with **your own information**:
+Instead of asking a generic AI questions, you interact with your own information:
 
 - Upload documents (PDF, DOCX, TXT, Markdown, CSV, XLSX)
-- Search them semantically — find meaning, not just keywords
+- Search them semantically to find meaning, not just keywords
 - Chat with your documents using local AI models
 - Organize everything into isolated workspaces
-- Keep all data on your machine — no cloud, no external APIs required
+- Keep all data on your machine with no cloud or external APIs required
 
 ---
 
@@ -42,110 +42,106 @@ Instead of asking a generic AI questions, you interact with **your own informati
 
 | Layer | Technology |
 |-------|------------|
-| **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, Radix UI, TanStack Query, Zustand |
+| **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, Radix UI, TanStack Query |
 | **Backend** | FastAPI, Python 3.11+, SQLAlchemy 2.0, Alembic, Pydantic v2 |
-| **Database** | PostgreSQL 16 + pgvector (HNSW index for ANN search) |
+| **Database** | PostgreSQL 16 + pgvector (HNSW index for fast similarity search) |
 | **Cache / Queue** | Redis 7 + ARQ (async background workers) |
-| **AI / Embeddings** | Ollama — `nomic-embed-text` (768-dim), `qwen3:8b`, `llama3`, `deepseek`, `phi` |
-| **Search** | Hybrid search — semantic (cosine similarity) + keyword (pg_trgm) + RRF fusion |
+| **AI / Embeddings** | Ollama with nomic-embed-text (768-dim), qwen3:8b, llama3, deepseek, phi |
+| **Search** | Hybrid search combining semantic cosine similarity, keyword pg_trgm, and RRF fusion |
 | **Infrastructure** | Docker, Docker Compose |
 
 ---
 
 ## Build Roadmap
 
-### ✅ Phase 1 — Foundation
-> **Status: Complete**
+### Phase 1 - Foundation
+**Status: Complete**
 
-- JWT authentication with HttpOnly cookies, bcrypt password hashing, rate limiting
-- Multi-tenant workspace management with role-based access control (owner / admin / member / viewer)
+- JWT authentication with HttpOnly cookies, bcrypt password hashing, and rate limiting
+- Multi-tenant workspace management with role-based access control (owner, admin, member, viewer)
 - File upload with SHA-256 deduplication and local storage
-- PostgreSQL schema, Alembic migrations, async SQLAlchemy 2.0
+- PostgreSQL schema with Alembic migrations and async SQLAlchemy 2.0
 
 ---
 
-### ✅ Phase 2 — Knowledge Engine
-> **Status: Complete**
+### Phase 2 - Knowledge Engine
+**Status: Complete**
 
-- Document parsing — PDF, DOCX, TXT, Markdown, CSV, XLSX
-- Intelligent text chunking — recursive (structure-aware), fixed-size, markdown-header, sentence-boundary strategies
-- Token counting via `tiktoken` (cl100k_base encoding)
-- Embedding generation — Ollama `nomic-embed-text` (768-dim), batched, retried
+- Document parsing for PDF, DOCX, TXT, Markdown, CSV, and XLSX formats
+- Intelligent text chunking with four strategies: recursive structure-aware, fixed-size, markdown-header, and sentence-boundary
+- Token counting via tiktoken using cl100k_base encoding
+- Embedding generation using Ollama nomic-embed-text at 768 dimensions, batched and retried
 - pgvector storage with HNSW index for approximate nearest-neighbour search
-- Semantic search (cosine distance), keyword search (pg_trgm), hybrid search (Reciprocal Rank Fusion)
-- Background document processing pipeline — ARQ + Redis, job tracking, progress callbacks, exponential backoff retry
+- Semantic search, keyword search, and hybrid search with Reciprocal Rank Fusion
+- Background document processing pipeline using ARQ and Redis with job tracking and exponential backoff retry
 - 69 unit tests passing
 
 ---
 
-### ✅ Phase 3 — AI Workspace
-> **Status: Complete**
+### Phase 3 - AI Workspace
+**Status: Complete**
 
-- Ollama LLM integration — `qwen3:8b` default, supports `llama3`, `deepseek-r1`, `phi3`, `mistral`
-- RAG pipeline — retrieve relevant document chunks → build context → generate response
-- Streaming chat responses via Server-Sent Events (SSE)
+- Ollama LLM integration with qwen3:8b as default, also supporting llama3, deepseek-r1, phi3, and mistral
+- RAG pipeline that retrieves relevant document chunks, builds context, and generates grounded responses
+- Streaming chat responses via Server-Sent Events
 - Conversation history with persistent message storage
-- Context-aware responses citing source documents and chunk numbers
-- Graceful degradation — works without Ollama in development mode
-- `/chat`, `/chat/stream`, `/chat/conversations`, `/chat/models`, `/chat/health` endpoints
+- Responses that cite source documents and chunk numbers
+- Graceful fallback that works without Ollama running in development
+- Endpoints for chat, streaming, conversations, model listing, and health checks
 
 ---
 
-### 🔲 Phase 4 — Repository Intelligence
-> **Status: Planned**
+### Phase 4 - Repository Intelligence
+**Status: Planned**
 
-- Git repository analysis and understanding
+- Git repository analysis and code understanding
 - Automatic documentation generation
-- Code explanation and architecture discovery
-- Dependency mapping across languages (Python, TypeScript, JavaScript)
+- Architecture discovery and dependency mapping across Python, TypeScript, and JavaScript
 
 ---
 
-### 🔲 Phase 5 — Desktop Companion
-> **Status: Planned**
+### Phase 5 - Desktop Companion
+**Status: Planned**
 
 - Local folder monitoring and background indexing
 - File system sync with the NexusAI workspace
-- Offline-capable desktop agent
-- Native system tray integration
+- Offline-capable desktop agent with system tray integration
 
 ---
 
-### 🔲 Phase 6 — Knowledge Graph
-> **Status: Planned**
+### Phase 6 - Knowledge Graph
+**Status: Planned**
 
-- Entity extraction and linking across documents
-- Relationship discovery between concepts, people, projects
-- Interactive visual knowledge graph exploration
+- Entity extraction and relationship discovery across documents
 - Cross-workspace intelligence
+- Interactive visual knowledge graph exploration
 
 ---
 
 ## Development Mode
 
-> **No database, Redis, or Ollama installation required to run in development.**
-
-The app runs on in-memory mock data during development. All infrastructure is wired in the final phase.
+No database, Redis, or Ollama installation is required to run in development. The app runs on in-memory mock data so you can build and test the UI without setting up any infrastructure.
 
 | Feature | Development | Production |
 |---------|-------------|------------|
 | Auth | Disabled (dev bypass) | JWT + HttpOnly cookies |
 | Database | In-memory mock data | PostgreSQL 16 + pgvector |
 | Vector Search | Mock results | HNSW semantic + hybrid search |
-| Document Processing | Instant mock indexing | Full parse → chunk → embed pipeline |
+| Document Processing | Instant mock indexing | Full parse, chunk, embed pipeline |
 | AI Chat | Mock replies | Ollama local LLM via RAG |
 | Background Jobs | No-op | ARQ + Redis worker |
 
-> To enable real AI chat: `ollama pull qwen3:8b` then restart the backend.
+To enable real AI chat, run `ollama pull qwen3:8b` and restart the backend.
 
 ---
 
 ## Quick Start
 
 ### Prerequisites
+
 - Python 3.11+
 - Node.js 18+
-- *(Optional for full features)* Docker, PostgreSQL, Redis, Ollama
+- Docker, PostgreSQL, Redis, and Ollama are optional for full features
 
 ### Run in Development (No Infrastructure Needed)
 
@@ -158,7 +154,7 @@ cd NexusAI/nexus-ai
 cd backend
 py -3.11 -m venv .venv
 .venv\Scripts\activate        # Windows
-# source .venv/bin/activate   # macOS/Linux
+# source .venv/bin/activate   # macOS / Linux
 pip install -r requirements.txt
 uvicorn main:app --port 8001 --reload
 
@@ -193,12 +189,12 @@ docker-compose up -d
 ```
 nexus-ai/
 ├── backend/
-│   ├── ai/                  # LLM providers, RAG context retrieval
+│   ├── ai/                  # LLM providers and RAG context retrieval
 │   ├── api/routes/          # FastAPI route handlers
 │   ├── core/                # Config, database, security, logging, exceptions
 │   ├── mock/                # In-memory dev store (no DB needed)
 │   ├── models/              # SQLAlchemy ORM models
-│   ├── schemas/             # Pydantic request/response schemas
+│   ├── schemas/             # Pydantic request and response schemas
 │   ├── services/            # Document parser, chunker, embeddings, vector search
 │   ├── workers/             # ARQ background job workers
 │   ├── alembic/             # Database migrations
@@ -206,7 +202,7 @@ nexus-ai/
 │   └── main.py              # FastAPI application entry point
 ├── frontend/
 │   └── src/
-│       ├── components/      # UI components (chat panel, search, document viewer)
+│       ├── components/      # UI components including chat panel, search, document viewer
 │       ├── hooks/           # React hooks
 │       ├── layouts/         # App layout and sidebar
 │       ├── pages/           # Dashboard, Workspace, Settings
@@ -250,17 +246,17 @@ nexus-ai/
 ### Search
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/v1/search` | Semantic / keyword / hybrid search |
+| `POST` | `/api/v1/search` | Semantic, keyword, or hybrid search |
 | `GET` | `/api/v1/search/stats` | Index statistics |
 
-### Chat (Phase 3)
+### Chat
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/api/v1/chat` | Send message, get RAG response |
 | `POST` | `/api/v1/chat/stream` | Streaming SSE response |
 | `GET` | `/api/v1/chat/conversations` | List conversations |
 | `POST` | `/api/v1/chat/conversations` | Create conversation |
-| `GET` | `/api/v1/chat/conversations/{id}` | Get conversation + messages |
+| `GET` | `/api/v1/chat/conversations/{id}` | Get conversation with messages |
 | `DELETE` | `/api/v1/chat/conversations/{id}` | Delete conversation |
 | `GET` | `/api/v1/chat/models` | List available Ollama models |
 | `GET` | `/api/v1/chat/health` | LLM health check |
@@ -278,23 +274,23 @@ python -m pytest tests/ -v
 # Run with coverage
 python -m pytest tests/ --cov=. --cov-report=term-missing
 
-# Skip integration tests (requires live DB)
+# Skip integration tests (require a live database)
 python -m pytest tests/ -v -m "not integration"
 ```
 
-**Current: 69 tests passing, 0 failures**
+Current result: **69 tests passing, 0 failures**
 
 ---
 
 ## Security
 
-- Passwords hashed with bcrypt (cost factor 12)
-- JWT tokens — access: 30 min, refresh: 7 days
+- Passwords hashed with bcrypt
+- JWT tokens with 30-minute access and 7-day refresh expiry
 - HttpOnly, Secure, SameSite=Lax cookies
 - Rate limiting on authentication endpoints
 - Input validation via Pydantic v2
 - SQL injection prevention via SQLAlchemy ORM
-- File type validation and size limits (50MB)
+- File type validation and 50MB size limit
 - SHA-256 file deduplication
 
 ---
@@ -324,14 +320,14 @@ STORAGE_MAX_FILE_SIZE=52428800
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details.
+MIT License. See [LICENSE](LICENSE) for details.
 
 ---
 
 <div align="center">
 
-**Built with focus on production-grade engineering, local-first AI, and clean system design.**
+Built to demonstrate production-grade full-stack engineering and local AI systems design.
 
-*NexusAI — turning scattered knowledge into personal intelligence.*
+*NexusAI turns scattered knowledge into personal intelligence.*
 
 </div>
