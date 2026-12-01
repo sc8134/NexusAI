@@ -10,7 +10,6 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Enum,
-    Index,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -30,8 +29,6 @@ class User(Base):
     
     __tablename__ = "users"
     __table_args__ = (
-        Index("ix_users_email", "email", unique=True),
-        Index("ix_users_created_at", "created_at"),
         UniqueConstraint("email", name="uq_users_email"),
     )
     
@@ -43,7 +40,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(
         String(255),
         nullable=False,
-        index=True,
+        unique=True,  # This creates the unique index
     )
     password_hash: Mapped[str] = mapped_column(
         String(255),

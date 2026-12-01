@@ -1,25 +1,18 @@
-import { Outlet, NavLink, useNavigate } from 'react-router-dom'
-import { useAuth } from '../hooks/useAuth'
-import { Sidebar } from './Sidebar'
-import { Header } from './Header'
-import { Button } from '../components/ui'
-import { Menu, X, LogOut, Settings, Home, FolderOpen, User } from 'lucide-react'
+import { Outlet, NavLink } from 'react-router-dom'
+import { Menu, Home, FolderOpen, Settings, Brain } from 'lucide-react'
 import { useState } from 'react'
 
-export function Layout() {
-  const { user, logout } = useAuth()
-  const navigate = useNavigate()
-  const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+const navigation = [
+  { name: 'Dashboard', href: '/dashboard', icon: Home },
+  { name: 'Settings', href: '/settings', icon: Settings },
+]
 
-  const handleLogout = async () => {
-    await logout()
-    navigate('/login')
-  }
+export function Layout() {
+  const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Mobile sidebar overlay */}
+      {/* Mobile overlay */}
       {sidebarOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/50 lg:hidden"
@@ -29,61 +22,28 @@ export function Layout() {
       )}
 
       {/* Sidebar */}
-      <Sidebar 
-        open={sidebarOpen} 
-        onClose={() => setSidebarOpen(false)} 
-      />
-
-      {/* Main content */}
-      <div className="lg:pl-64 flex flex-col min-h-screen">
-        {/* Header */}
-        <Header 
-          onMenuClick={() => setSidebarOpen(true)}
-          user={user}
-          onLogout={handleLogout}
-        />
-
-        {/* Page content */}
-        <main className="flex-1 p-4 lg:p-6">
-          <Outlet />
-        </main>
-      </div>
-    </div>
-  )
-}
-
-function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const navigation = [
-    { name: 'Dashboard', href: '/dashboard', icon: Home },
-    { name: 'Workspaces', href: '/dashboard', icon: FolderOpen }, // Will be dynamic
-    { name: 'Settings', href: '/settings', icon: Settings },
-  ]
-
-  return (
-    <aside
-      className={`fixed inset-y-0 left-0 z-50 w-64 bg-card border-r transform transition-transform duration-200 ease-in-out lg:translate-x-0 ${
-        open ? 'translate-x-0' : '-translate-x-full'
-      }`}
-      aria-label="Sidebar navigation"
-    >
-      <div className="flex h-full flex-col">
-        {/* Logo */}
-        <div className="flex h-16 items-center gap-2 border-b px-6">
-          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-            <span className="text-primary-foreground font-bold text-lg">N</span>
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-card border-r transform transition-transform duration-200 ease-in-out lg:translate-x-0 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+        aria-label="Sidebar navigation"
+      >
+        <div className="flex h-full flex-col">
+          {/* Logo */}
+          <div className="flex h-16 items-center gap-2 border-b px-6">
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+              <Brain className="h-5 w-5 text-primary-foreground" />
+            </div>
+            <span className="font-semibold text-lg">NexusAI</span>
           </div>
-          <span className="font-semibold text-lg">NexusAI</span>
-        </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 space-y-1 p-4" role="navigation" aria-label="Main navigation">
-          {navigation.map((item) => {
-            const Icon = item.icon
-            return (
+          {/* Nav */}
+          <nav className="flex-1 space-y-1 p-4" role="navigation" aria-label="Main navigation">
+            {navigation.map(({ name, href, icon: Icon }) => (
               <NavLink
-                key={item.name}
-                to={item.href}
-                onClick={onClose}
+                key={name}
+                to={href}
+                onClick={() => setSidebarOpen(false)}
                 className={({ isActive }) =>
                   `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                     isActive
@@ -93,51 +53,47 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                 }
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />
-                {item.name}
+                {name}
               </NavLink>
-            )
-          })}
-        </nav>
+            ))}
+          </nav>
 
-        {/* User section */}
-        <div className="border-t p-4">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center">
-              <User className="h-5 w-5 text-primary-foreground" aria-hidden="true" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate">{user?.full_name || user?.email}</p>
-              <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+          {/* Dev mode badge */}
+          <div className="border-t p-4">
+            <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2">
+              <div className="h-2 w-2 rounded-full bg-green-500" />
+              <span className="text-xs text-muted-foreground">Development mode</span>
             </div>
           </div>
         </div>
+      </aside>
+
+      {/* Main */}
+      <div className="lg:pl-64 flex flex-col min-h-screen">
+        {/* Header */}
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-background/95 backdrop-blur px-4 lg:px-6">
+          <button
+            onClick={() => setSidebarOpen(true)}
+            className="lg:hidden p-2 rounded-md text-muted-foreground hover:bg-accent"
+            aria-label="Open menu"
+          >
+            <Menu className="h-6 w-6" />
+          </button>
+          <div className="flex items-center gap-2">
+            <Brain className="h-5 w-5 text-primary" />
+            <span className="font-semibold text-sm hidden sm:block">NexusAI</span>
+          </div>
+          <div className="flex-1" />
+          <span className="text-xs text-muted-foreground bg-muted px-2 py-1 rounded">
+            Auth disabled in dev
+          </span>
+        </header>
+
+        {/* Page content */}
+        <main className="flex-1 p-4 lg:p-6">
+          <Outlet />
+        </main>
       </div>
-    </aside>
-  )
-}
-
-function Header({ onMenuClick, user, onLogout }: { onMenuClick: () => void; user: any; onLogout: () => void }) {
-  return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-4 lg:px-6">
-      <button
-        onClick={onMenuClick}
-        className="lg:hidden p-2 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-        aria-label="Open menu"
-      >
-        <Menu className="h-6 w-6" aria-hidden="true" />
-      </button>
-
-      <div className="flex-1" />
-
-      <div className="flex items-center gap-4">
-        <button
-          onClick={onLogout}
-          className="p-2 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-          aria-label="Logout"
-        >
-          <LogOut className="h-5 w-5" aria-hidden="true" />
-        </button>
-      </div>
-    </header>
+    </div>
   )
 }

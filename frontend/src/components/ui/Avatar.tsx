@@ -1,5 +1,4 @@
-import { forwardRef, HTMLAttributes, ImgHTMLAttributes } from 'react'
-import { clsx } from 'clsx'
+import React, { forwardRef, HTMLAttributes } from 'react'
 import { twMerge } from 'tailwind-merge'
 
 interface AvatarProps extends HTMLAttributes<HTMLDivElement> {

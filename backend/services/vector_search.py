@@ -1,14 +1,16 @@
 """
-Vector search service using pgvector with HNSW index support.
+Vector search service with pgvector (PostgreSQL) and fallback for SQLite.
 
 Provides semantic search, hybrid search (semantic + keyword), and filtering.
 """
+import asyncio
+import json
 import logging
+import math
 from dataclasses import dataclass
 from typing import Optional
 from uuid import UUID
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import select, func, text, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -21,6 +23,17 @@ from models.document import Document
 from services.embeddings import get_embedding_service, EmbeddingService
 
 logger = get_logger(__name__)
+
+# Check if pgvector is available
+is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+if not is_sqlite:
+    try:
+        from pgvector.sqlalchemy import Vector
+        HAS_PGVECTOR = True
+    except ImportError:
+        HAS_PGVECTOR = False
+else:
+    HAS_PGVECTOR = False
 
 
 @dataclass
@@ -66,16 +79,31 @@ class SearchResponse:
     embedding_latency_ms: float = 0.0
 
 
+def cosine_similarity(a: list[float], b: list[float]) -> float:
+    """Calculate cosine similarity between two vectors."""
+    if len(a) != len(b):
+        return 0.0
+    
+    dot_product = sum(x * y for x, y in zip(a, b))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(y * y for y in b))
+    
+    if norm_a == 0 or norm_b == 0:
+        return 0.0
+    
+    return dot_product / (norm_a * norm_b)
+
+
 class VectorSearchService:
     """
-    Vector search service with pgvector.
+    Vector search service with pgvector (PostgreSQL) or fallback (SQLite).
     
     Supports:
     - Pure semantic search (cosine similarity)
-    - Keyword search (pg_trgm)
+    - Keyword search (pg_trgm for PostgreSQL, simple text for SQLite)
     - Hybrid search (weighted combination)
     - Filtering by workspace, document, metadata
-    - HNSW index management
+    - HNSW index management (PostgreSQL only)
     """
     
     def __init__(
@@ -119,14 +147,24 @@ class VectorSearchService:
         
         # Execute search
         async with get_db_context() as session:
-            results = await self._semantic_search_db(
-                session=session,
-                query_embedding=query_embedding,
-                workspace_id=workspace_id,
-                limit=min(limit, self.config.max_limit),
-                document_ids=document_ids,
-                similarity_threshold=similarity_threshold or self.config.similarity_threshold,
-            )
+            if HAS_PGVECTOR and not is_sqlite:
+                results = await self._semantic_search_pgvector(
+                    session=session,
+                    query_embedding=query_embedding,
+                    workspace_id=workspace_id,
+                    limit=min(limit, self.config.max_limit),
+                    document_ids=document_ids,
+                    similarity_threshold=similarity_threshold or self.config.similarity_threshold,
+                )
+            else:
+                results = await self._semantic_search_sqlite(
+                    session=session,
+                    query_embedding=query_embedding,
+                    workspace_id=workspace_id,
+                    limit=min(limit, self.config.max_limit),
+                    document_ids=document_ids,
+                    similarity_threshold=similarity_threshold or self.config.similarity_threshold,
+                )
         
         total_latency = (time.perf_counter() - start_time) * 1000
         
@@ -139,7 +177,7 @@ class VectorSearchService:
             embedding_latency_ms=embed_latency,
         )
     
-    async def _semantic_search_db(
+    async def _semantic_search_pgvector(
         self,
         session: AsyncSession,
         query_embedding: list[float],
@@ -148,9 +186,59 @@ class VectorSearchService:
         document_ids: Optional[list[UUID]] = None,
         similarity_threshold: float = 0.0,
     ) -> list[SearchResult]:
-        """Execute semantic search in database."""
-        # Build query with cosine similarity
-        # Using <=> operator for cosine distance (1 - cosine_similarity)
+        """Execute semantic search using pgvector."""
+        cosine_dist = Chunk.embedding.cosine_distance(query_embedding).label("cosine_dist")
+
+        stmt = (
+            select(Chunk, Document, cosine_dist)
+            .join(Document, Chunk.document_id == Document.id)
+            .where(
+                and_(
+                    Chunk.workspace_id == workspace_id,
+                    Chunk.embedding.is_not(None),
+                )
+            )
+        )
+
+        if document_ids:
+            stmt = stmt.where(Chunk.document_id.in_(document_ids))
+
+        # Apply similarity threshold as distance threshold
+        if similarity_threshold > 0:
+            distance_threshold = 1.0 - similarity_threshold
+            stmt = stmt.where(cosine_dist < distance_threshold)
+
+        # Order by distance ascending (closest = most similar first)
+        stmt = stmt.order_by(cosine_dist)
+        stmt = stmt.limit(limit)
+
+        result = await session.execute(stmt)
+        rows = result.all()
+
+        search_results = []
+        for rank, (chunk, document, dist) in enumerate(rows, 1):
+            # Convert distance to similarity score (clamp to [0, 1])
+            score = max(0.0, min(1.0, 1.0 - float(dist)))
+            search_results.append(SearchResult(
+                chunk=chunk,
+                document=document,
+                score=score,
+                search_type="semantic",
+                rank=rank,
+            ))
+
+        return search_results
+    
+    async def _semantic_search_sqlite(
+        self,
+        session: AsyncSession,
+        query_embedding: list[float],
+        workspace_id: UUID,
+        limit: int,
+        document_ids: Optional[list[UUID]] = None,
+        similarity_threshold: float = 0.0,
+    ) -> list[SearchResult]:
+        """Execute semantic search in SQLite by computing similarity in Python."""
         stmt = (
             select(Chunk, Document)
             .join(Document, Chunk.document_id == Document.id)
@@ -161,39 +249,46 @@ class VectorSearchService:
                 )
             )
         )
-        
+
         if document_ids:
             stmt = stmt.where(Chunk.document_id.in_(document_ids))
-        
-        # Add similarity threshold filter
-        if similarity_threshold > 0:
-            # Cosine distance threshold: distance < (1 - threshold)
-            distance_threshold = 1.0 - similarity_threshold
-            stmt = stmt.where(Chunk.embedding.cosine_distance(query_embedding) < distance_threshold)
-        
-        # Order by cosine distance (ascending = most similar first)
-        stmt = stmt.order_by(Chunk.embedding.cosine_distance(query_embedding))
-        stmt = stmt.limit(limit)
+
+        stmt = stmt.limit(self.config.rerank_top_k)  # Fetch more for local ranking
         
         result = await session.execute(stmt)
         rows = result.all()
+
+        # Compute similarity in Python
+        scored_chunks = []
+        for chunk, document in rows:
+            if chunk.embedding:
+                try:
+                    # Embedding is stored as JSON string in SQLite
+                    if isinstance(chunk.embedding, str):
+                        embedding = json.loads(chunk.embedding)
+                    else:
+                        embedding = chunk.embedding
+                    
+                    similarity = cosine_similarity(query_embedding, embedding)
+                    
+                    if similarity >= similarity_threshold:
+                        scored_chunks.append((chunk, document, similarity))
+                except Exception:
+                    continue
+
+        # Sort by similarity descending
+        scored_chunks.sort(key=lambda x: x[2], reverse=True)
         
         search_results = []
-        for rank, (chunk, document) in enumerate(rows, 1):
-            # Calculate similarity score (1 - distance)
-            distance = chunk.embedding.cosine_distance(query_embedding)
-            # We need to compute this in Python since we can't easily get it from the query
-            # For now, use rank-based scoring
-            score = 1.0 - (rank - 1) * 0.1  # Approximate
-            
+        for rank, (chunk, document, similarity) in enumerate(scored_chunks[:limit], 1):
             search_results.append(SearchResult(
                 chunk=chunk,
                 document=document,
-                score=max(0.0, score),
+                score=similarity,
                 search_type="semantic",
                 rank=rank,
             ))
-        
+
         return search_results
     
     async def keyword_search(
@@ -205,7 +300,7 @@ class VectorSearchService:
         db: Optional[AsyncSession] = None,
     ) -> SearchResponse:
         """
-        Perform keyword search using pg_trgm similarity.
+        Perform keyword search.
         
         Args:
             query: Search query text
@@ -221,37 +316,71 @@ class VectorSearchService:
         start_time = time.perf_counter()
         
         async with get_db_context() as session:
-            # Use pg_trgm similarity for keyword search
-            # similarity(text, query) returns 0-1
-            stmt = (
-                select(Chunk, Document, func.similarity(Chunk.content, query).label("sim"))
-                .join(Document, Chunk.document_id == Document.id)
-                .where(
-                    and_(
-                        Chunk.workspace_id == workspace_id,
-                        func.similarity(Chunk.content, query) > 0.1,  # Minimum similarity
+            if HAS_PGVECTOR and not is_sqlite:
+                # Use pg_trgm similarity for PostgreSQL
+                stmt = (
+                    select(Chunk, Document, func.similarity(Chunk.content, query).label("sim"))
+                    .join(Document, Chunk.document_id == Document.id)
+                    .where(
+                        and_(
+                            Chunk.workspace_id == workspace_id,
+                            func.similarity(Chunk.content, query) > 0.1,
+                        )
                     )
                 )
-            )
+            else:
+                # Simple keyword search for SQLite using LIKE
+                search_terms = query.lower().split()
+                conditions = []
+                for term in search_terms:
+                    conditions.append(func.lower(Chunk.content).like(f"%{term}%"))
+                
+                stmt = (
+                    select(Chunk, Document)
+                    .join(Document, Chunk.document_id == Document.id)
+                    .where(
+                        and_(
+                            Chunk.workspace_id == workspace_id,
+                            or_(*conditions),
+                        )
+                    )
+                )
             
             if document_ids:
                 stmt = stmt.where(Chunk.document_id.in_(document_ids))
             
-            stmt = stmt.order_by(text("sim DESC"))
+            if HAS_PGVECTOR and not is_sqlite:
+                stmt = stmt.order_by(text("sim DESC"))
+            
             stmt = stmt.limit(min(limit, self.config.max_limit))
             
             result = await session.execute(stmt)
             rows = result.all()
             
             search_results = []
-            for rank, (chunk, document, similarity) in enumerate(rows, 1):
-                search_results.append(SearchResult(
-                    chunk=chunk,
-                    document=document,
-                    score=float(similarity),
-                    search_type="keyword",
-                    rank=rank,
-                ))
+            if HAS_PGVECTOR and not is_sqlite:
+                for rank, (chunk, document, similarity) in enumerate(rows, 1):
+                    search_results.append(SearchResult(
+                        chunk=chunk,
+                        document=document,
+                        score=float(similarity),
+                        search_type="keyword",
+                        rank=rank,
+                    ))
+            else:
+                # Simple scoring based on term frequency for SQLite
+                for rank, (chunk, document) in enumerate(rows, 1):
+                    # Score based on how many terms match
+                    content_lower = chunk.content.lower()
+                    matching_terms = sum(1 for term in query.lower().split() if term in content_lower)
+                    score = matching_terms / len(query.lower().split()) if query.lower().split() else 0
+                    search_results.append(SearchResult(
+                        chunk=chunk,
+                        document=document,
+                        score=score,
+                        search_type="keyword",
+                        rank=rank,
+                    ))
         
         total_latency = (time.perf_counter() - start_time) * 1000
         
@@ -424,7 +553,12 @@ class VectorSearchService:
         Create HNSW index on chunk embeddings for faster search.
         
         Note: Requires pgvector 0.5.0+ and sufficient data for benefit.
+        Only works with PostgreSQL.
         """
+        if is_sqlite or not HAS_PGVECTOR:
+            logger.info("hnsw_index_skipped_sqlite")
+            return False
+            
         async with get_db_context() as session:
             try:
                 # Check if index already exists
@@ -457,7 +591,10 @@ class VectorSearchService:
                 return False
     
     async def set_hnsw_ef_search(self, ef_search: Optional[int] = None, db: Optional[AsyncSession] = None):
-        """Set ef_search parameter for HNSW index (session-level)."""
+        """Set ef_search parameter for HNSW index (session-level). PostgreSQL only."""
+        if is_sqlite or not HAS_PGVECTOR:
+            return
+            
         ef = ef_search or self.config.hnsw_ef_search
         async with get_db_context() as session:
             await session.execute(text(f"SET hnsw.ef_search = {ef}"))
@@ -475,25 +612,14 @@ class VectorSearchService:
             all_result = await session.execute(select(func.count(Chunk.id)))
             total_chunks = all_result.scalar()
             
-            # Index info
-            index_result = await session.execute(text("""
-                SELECT indexname, pg_size_pretty(pg_relation_size(indexrelid)) as size
-                FROM pg_indexes
-                WHERE tablename = 'chunks' AND indexname LIKE '%embedding%'
-            """))
-            indexes = [{"name": row[0], "size": row[1]} for row in index_result]
-            
             return {
                 "total_chunks": total_chunks,
                 "chunks_with_embeddings": total_with_embeddings,
                 "embedding_coverage": total_with_embeddings / total_chunks if total_chunks > 0 else 0,
-                "indexes": indexes,
                 "embedding_dimensions": self.embedding_service.dimensions,
+                "backend": "sqlite" if is_sqlite else ("pgvector" if HAS_PGVECTOR else "none"),
             }
 
-
-# Import asyncio for hybrid_search
-import asyncio
 
 # Singleton instance
 _vector_search_service: Optional[VectorSearchService] = None

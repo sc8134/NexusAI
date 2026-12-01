@@ -14,7 +14,6 @@ from dataclasses import dataclass
 import pypdf
 import docx
 import openpyxl
-import pandas as pd
 
 from core.config import settings
 from core.exceptions import FileProcessingError
@@ -272,7 +271,7 @@ class TextParser(DocumentParserBase):
 
 
 class CSVParser(DocumentParserBase):
-    """Parser for CSV files using pandas."""
+    """Parser for CSV files using built-in csv module."""
 
     @property
     def supported_extensions(self) -> list[str]:
@@ -295,55 +294,63 @@ class CSVParser(DocumentParserBase):
         """Parse CSV from binary stream."""
         try:
             stream.seek(0)
-            # Try to detect delimiter
             sample = stream.read(8192)
             stream.seek(0)
-            sniffer = csv.Sniffer()
-            delimiter = sniffer.sniff(sample.decode("utf-8", errors="ignore")).delimiter
+
+            # Detect delimiter; fall back to comma if sniffer can't determine
+            delimiter = ","
+            try:
+                sniffer = csv.Sniffer()
+                detected = sniffer.sniff(sample.decode("utf-8", errors="ignore"))
+                delimiter = detected.delimiter
+            except csv.Error:
+                pass  # Use default comma delimiter
+
+            # Read all rows using csv module
+            stream.seek(0)
+            content = stream.read().decode("utf-8", errors="ignore")
+            stream.seek(0)
             
-            df = pd.read_csv(stream, delimiter=delimiter)
-            return self._dataframe_to_document(df, filename)
+            reader = csv.reader(io.StringIO(content), delimiter=delimiter)
+            rows = list(reader)
+            
+            if not rows:
+                return self._create_empty_document(filename)
+            
+            headers = rows[0]
+            data_rows = rows[1:]
+            
+            return self._rows_to_document(headers, data_rows, filename)
         except Exception as e:
             logger.error("csv_stream_parse_failed", filename=filename, error=str(e))
             raise FileProcessingError(f"Failed to parse CSV stream: {str(e)}")
 
-    def _dataframe_to_document(self, df: pd.DataFrame, filename: str) -> ParsedDocument:
-        """Convert DataFrame to searchable text representation."""
+    def _rows_to_document(self, headers: list[str], data_rows: list[list[str]], filename: str) -> ParsedDocument:
+        """Convert CSV rows to searchable text representation."""
         metadata = {
             "file_name": filename,
-            "row_count": len(df),
-            "column_count": len(df.columns),
-            "columns": df.columns.tolist(),
-            "dtypes": {col: str(dtype) for col, dtype in df.dtypes.items()},
+            "row_count": len(data_rows),
+            "column_count": len(headers),
+            "columns": headers,
         }
 
         # Create a text representation suitable for search
         text_parts = []
         
         # Add column headers
-        text_parts.append("Columns: " + ", ".join(df.columns))
+        text_parts.append("Columns: " + ", ".join(headers))
         text_parts.append("")
         
         # Add sample rows (first 100 for context)
-        sample_size = min(100, len(df))
-        for idx, row in df.head(sample_size).iterrows():
-            row_text = " | ".join(f"{col}: {val}" for col, val in row.items())
+        sample_size = min(100, len(data_rows))
+        for idx, row in enumerate(data_rows[:sample_size]):
+            # Pad row if needed
+            padded_row = row + [""] * (len(headers) - len(row))
+            row_text = " | ".join(f"{col}: {val}" for col, val in zip(headers, padded_row))
             text_parts.append(f"Row {idx + 1}: {row_text}")
         
-        if len(df) > sample_size:
-            text_parts.append(f"\n... and {len(df) - sample_size} more rows")
-
-        # Add summary statistics for numeric columns
-        numeric_cols = df.select_dtypes(include=["number"]).columns
-        if len(numeric_cols) > 0:
-            text_parts.append("\n--- Summary Statistics ---")
-            for col in numeric_cols:
-                stats = df[col].describe()
-                text_parts.append(
-                    f"{col}: count={stats['count']:.0f}, "
-                    f"mean={stats['mean']:.2f}, std={stats['std']:.2f}, "
-                    f"min={stats['min']:.2f}, max={stats['max']:.2f}"
-                )
+        if len(data_rows) > sample_size:
+            text_parts.append(f"\n... and {len(data_rows) - sample_size} more rows")
 
         full_text = "\n".join(text_parts)
         word_count = len(full_text.split())
@@ -355,9 +362,18 @@ class CSVParser(DocumentParserBase):
             word_count=word_count,
         )
 
+    def _create_empty_document(self, filename: str) -> ParsedDocument:
+        """Create empty document for empty CSV."""
+        return ParsedDocument(
+            content=f"Empty CSV file: {filename}",
+            metadata={"file_name": filename, "row_count": 0, "column_count": 0, "columns": []},
+            page_count=1,
+            word_count=0,
+        )
+
 
 class XLSXParser(DocumentParserBase):
-    """Parser for Excel files using openpyxl/pandas."""
+    """Parser for Excel files using openpyxl."""
 
     @property
     def supported_extensions(self) -> list[str]:
@@ -380,45 +396,61 @@ class XLSXParser(DocumentParserBase):
             raise FileProcessingError(f"Failed to parse XLSX: {str(e)}")
 
     def parse_stream(self, stream: BinaryIO, filename: str) -> ParsedDocument:
-        """Parse XLSX from binary stream."""
+        """Parse XLSX from binary stream using openpyxl."""
         try:
             stream.seek(0)
-            # Read all sheets
-            xls = pd.read_excel(stream, sheet_name=None)
-            return self._sheets_to_document(xls, filename)
+            workbook = openpyxl.load_workbook(stream, read_only=True, data_only=True)
+            return self._workbook_to_document(workbook, filename)
         except Exception as e:
             logger.error("xlsx_stream_parse_failed", filename=filename, error=str(e))
             raise FileProcessingError(f"Failed to parse XLSX stream: {str(e)}")
 
-    def _sheets_to_document(self, sheets: dict[str, pd.DataFrame], filename: str) -> ParsedDocument:
-        """Convert multiple sheets to searchable text."""
+    def _workbook_to_document(self, workbook: openpyxl.Workbook, filename: str) -> ParsedDocument:
+        """Convert workbook sheets to searchable text."""
         metadata = {
             "file_name": filename,
-            "sheet_count": len(sheets),
+            "sheet_count": len(workbook.sheetnames),
             "sheets": {},
         }
 
         text_parts = []
         
-        for sheet_name, df in sheets.items():
+        for sheet_name in workbook.sheetnames:
+            sheet = workbook[sheet_name]
+            
+            # Get headers from first row
+            rows = list(sheet.iter_rows(values_only=True))
+            if not rows:
+                metadata["sheets"][sheet_name] = {
+                    "row_count": 0,
+                    "column_count": 0,
+                    "columns": [],
+                }
+                continue
+            
+            headers = [str(cell) if cell is not None else "" for cell in rows[0]]
+            data_rows = rows[1:]
+            
             metadata["sheets"][sheet_name] = {
-                "row_count": len(df),
-                "column_count": len(df.columns),
-                "columns": df.columns.tolist(),
+                "row_count": len(data_rows),
+                "column_count": len(headers),
+                "columns": headers,
             }
             
             text_parts.append(f"\n=== Sheet: {sheet_name} ===")
-            text_parts.append("Columns: " + ", ".join(df.columns))
+            text_parts.append("Columns: " + ", ".join(headers))
             text_parts.append("")
             
             # Add sample rows
-            sample_size = min(50, len(df))
-            for idx, row in df.head(sample_size).iterrows():
-                row_text = " | ".join(f"{col}: {val}" for col, val in row.items())
+            sample_size = min(50, len(data_rows))
+            for idx, row in enumerate(data_rows[:sample_size]):
+                # Pad row if needed
+                padded_row = list(row) + [""] * (len(headers) - len(row))
+                row_text = " | ".join(f"{col}: {val}" for col, val in zip(headers, padded_row))
                 text_parts.append(f"Row {idx + 1}: {row_text}")
             
-            if len(df) > sample_size:
-                text_parts.append(f"... and {len(df) - sample_size} more rows")
+            if len(data_rows) > sample_size:
+                text_parts.append(f"... and {len(data_rows) - sample_size} more rows")
 
         full_text = "\n".join(text_parts)
         word_count = len(full_text.split())
@@ -426,7 +458,7 @@ class XLSXParser(DocumentParserBase):
         return ParsedDocument(
             content=full_text,
             metadata=metadata,
-            page_count=len(sheets),
+            page_count=len(workbook.sheetnames),
             word_count=word_count,
         )
 

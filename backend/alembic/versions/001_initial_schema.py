@@ -108,7 +108,7 @@ def upgrade() -> None:
         sa.Column('content', sa.Text(), nullable=False),
         sa.Column('chunk_index', sa.Integer(), nullable=False),
         sa.Column('token_count', sa.Integer(), nullable=False, server_default='0'),
-        sa.Column('embedding', postgresql.VECTOR(1536), nullable=True),
+        sa.Column('embedding', postgresql.VECTOR(768), nullable=True),  # nomic-embed-text (Ollama)
         sa.Column('metadata', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('created_at', sa.DateTime(timezone=True), nullable=False, server_default=sa.text('now()')),
     )

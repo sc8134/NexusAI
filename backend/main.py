@@ -1,140 +1,83 @@
 """
-NexusAI Backend - FastAPI Application Entry Point.
+NexusAI Backend — development mode (mock data, no DB/Redis required).
 
-Personal Intelligence Operating System API.
+Real infrastructure (PostgreSQL, pgvector, Redis, Ollama) will be wired
+in the final phase. For now all routes serve in-memory mock data.
 """
-from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from core.config import settings
-from core.database import init_db, close_db
-from core.exceptions import NexusAIException, to_http_exception
-from core.logging import setup_logging, api_logger
-from api.router import api_router
+from api.routes.auth import router as auth_router
+from api.routes.workspaces import router as workspaces_router
+from api.routes.documents import router as documents_router
+from api.routes.search import router as search_router
+from api.routes.chat import router as chat_router
 
+API_PREFIX = "/api/v1"
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Application lifespan manager."""
-    # Startup
-    setup_logging()
-    api_logger.info("application_starting", version=settings.APP_VERSION, environment=settings.ENVIRONMENT)
-    
-    # Initialize database
-    await init_db()
-    api_logger.info("database_initialized")
-    
-    # Create storage directories
-    from pathlib import Path
-    storage_path = Path(settings.STORAGE_LOCAL_PATH)
-    storage_path.mkdir(parents=True, exist_ok=True)
-    (storage_path / "uploads").mkdir(exist_ok=True)
-    (storage_path / "processed").mkdir(exist_ok=True)
-    api_logger.info("storage_directories_created", path=str(storage_path))
-    
-    yield
-    
-    # Shutdown
-    api_logger.info("application_shutting_down")
-    await close_db()
+CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+]
 
 
 def create_app() -> FastAPI:
-    """Create and configure FastAPI application."""
     app = FastAPI(
-        title=settings.APP_NAME,
-        version=settings.APP_VERSION,
-        description="Personal Intelligence Operating System API",
-        docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
-        redoc_url="/redoc" if settings.ENVIRONMENT != "production" else None,
-        openapi_url="/openapi.json" if settings.ENVIRONMENT != "production" else None,
-        lifespan=lifespan,
+        title="NexusAI",
+        version="0.1.0",
+        description="Personal Intelligence Operating System API — dev/mock mode",
+        docs_url="/docs",
+        redoc_url="/redoc",
     )
-    
-    # CORS middleware
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
-        allow_credentials=settings.CORS_ALLOW_CREDENTIALS,
-        allow_methods=settings.CORS_ALLOW_METHODS,
-        allow_headers=settings.CORS_ALLOW_HEADERS,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
-    
-    # Custom exception handlers
-    @app.exception_handler(NexusAIException)
-    async def nexus_exception_handler(request: Request, exc: NexusAIException):
-        api_logger.error("application_error", code=exc.code, message=exc.message, details=exc.details)
-        return JSONResponse(
-            status_code=to_http_exception(exc).status_code,
-            content=to_http_exception(exc).detail,
-        )
-    
+
     @app.exception_handler(RequestValidationError)
-    async def validation_exception_handler(request: Request, exc: RequestValidationError):
-        api_logger.warning("validation_error", errors=exc.errors())
+    async def validation_handler(request, exc):
         return JSONResponse(
             status_code=422,
-            content={
-                "code": "VALIDATION_ERROR",
-                "message": "Request validation failed",
-                "details": {"errors": exc.errors()},
-            },
+            content={"code": "VALIDATION_ERROR", "message": "Validation failed", "details": exc.errors()},
         )
-    
+
     @app.exception_handler(StarletteHTTPException)
-    async def http_exception_handler(request: Request, exc: StarletteHTTPException):
-        api_logger.warning("http_exception", status_code=exc.status_code, detail=exc.detail)
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={
-                "code": "HTTP_ERROR",
-                "message": str(exc.detail),
-                "details": {},
-            },
-        )
-    
-    @app.exception_handler(Exception)
-    async def generic_exception_handler(request: Request, exc: Exception):
-        api_logger.exception("unhandled_exception", error=str(exc), exc_info=exc)
-        return JSONResponse(
-            status_code=500,
-            content={
-                "code": "INTERNAL_ERROR",
-                "message": "An unexpected error occurred",
-                "details": {},
-            },
-        )
-    
-    # Include API router
-    app.include_router(api_router, prefix=settings.API_PREFIX)
-    
-    # Root endpoint
+    async def http_handler(request, exc):
+        detail = exc.detail if isinstance(exc.detail, dict) else {"code": "HTTP_ERROR", "message": str(exc.detail)}
+        return JSONResponse(status_code=exc.status_code, content=detail)
+
+    app.include_router(auth_router,       prefix=API_PREFIX)
+    app.include_router(workspaces_router, prefix=API_PREFIX)
+    app.include_router(documents_router,  prefix=API_PREFIX)
+    app.include_router(search_router,     prefix=API_PREFIX)
+    app.include_router(chat_router,       prefix=API_PREFIX)
+
+    @app.get(API_PREFIX + "/health", tags=["Health"])
+    async def health():
+        return {"status": "healthy", "mode": "development/mock", "version": "0.1.0"}
+
     @app.get("/", tags=["Root"])
     async def root():
         return {
-            "name": settings.APP_NAME,
-            "version": settings.APP_VERSION,
-            "description": "Personal Intelligence Operating System API",
+            "name": "NexusAI",
+            "version": "0.1.0",
+            "mode": "development/mock — no DB or infrastructure required",
             "docs": "/docs",
-            "health": "/api/v1/health",
+            "health": f"{API_PREFIX}/health",
         }
-    
+
     return app
 
 
 app = create_app()
 
-
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(
-        "main:app",
-        host=settings.HOST,
-        port=settings.PORT,
-        reload=settings.DEBUG,
-        workers=settings.WORKERS if not settings.DEBUG else 1,
-    )
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

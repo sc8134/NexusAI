@@ -17,7 +17,7 @@ Instead of asking generic AI questions, users interact with their own informatio
 ## Features
 
 ### Phase 1: Foundation ✅
-- **Authentication** - JWT with HttpOnly cookies, password hashing, rate limiting
+- **Authentication** - JWT with HttpOnly cookies, password hashing, rate limiting *(backend complete — disabled in frontend during development)*
 - **Workspaces** - Multi-tenant workspace management with role-based access
 - **File Upload** - Document upload with validation, deduplication, local storage
 - **PostgreSQL + pgvector** - Vector database for semantic search
@@ -60,7 +60,24 @@ Instead of asking generic AI questions, users interact with their own informatio
 | **AI** | Ollama (local LLMs) |
 | **Infrastructure** | Docker, Docker Compose |
 
-## Quick Start
+## Development Mode
+
+Authentication and the database are **both disabled in development**. The app runs entirely on in-memory mock data — no PostgreSQL, Redis, or Ollama installation required.
+
+This is intentional for the current phase. All the real implementations exist in the codebase and will be connected in the final phase.
+
+| Feature | Dev status | Production plan |
+|---|---|---|
+| Authentication | Disabled — no login/register | JWT + HttpOnly cookies (backend complete) |
+| Database | Mock in-memory data | PostgreSQL 16 + pgvector |
+| Vector search | Mock results | pgvector HNSW semantic + hybrid search |
+| Document processing | Instant mock indexing | parse → chunk → embed pipeline (complete) |
+| AI chat | Mock replies | Ollama local LLM (Phase 3) |
+| Background jobs | No-op | ARQ + Redis worker (complete) |
+
+> **To re-enable infrastructure:** Restore the original `core/__init__.py`, `main.py`, and route files from git history. Set up PostgreSQL + Redis, run `alembic upgrade head`, start Ollama, and the full system is ready.
+
+
 
 ### Prerequisites
 - Docker & Docker Compose

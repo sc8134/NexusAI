@@ -35,6 +35,7 @@ export {
   DialogDescription,
 } from './Dialog'
 export { Tabs, TabsList, TabsTrigger, TabsContent } from './Tabs'
+export { ScrollArea } from './ScrollArea'
 export {
   ToastProvider,
   ToastViewport,

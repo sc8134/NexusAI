@@ -1,8 +1,12 @@
 import { forwardRef, HTMLAttributes } from 'react'
-import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
-const Separator = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
+interface SeparatorProps extends HTMLAttributes<HTMLDivElement> {
+  orientation?: 'horizontal' | 'vertical'
+  decorative?: boolean
+}
+
+const Separator = forwardRef<HTMLDivElement, SeparatorProps>(
   ({ className, orientation = 'horizontal', decorative = true, ...props }, ref) => (
     <div
       ref={ref}

@@ -95,7 +95,7 @@ export function DashboardPage() {
     )
   }
 
-  const workspaces = workspacesData?.items || []
+  const workspaces = workspacesData?.data?.workspaces || workspacesData?.data?.items || []
 
   return (
     <div className="space-y-6">

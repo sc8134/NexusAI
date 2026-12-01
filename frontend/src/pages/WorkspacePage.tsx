@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { workspaceApi, documentApi } from '../services/api'
+import { workspaceApi, documentApi, searchApi } from '../services/api'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../components/ui/Card'
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/Dialog'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs'
-import { Plus, Upload, FileText, Search, MoreVertical, Trash2, Download, Eye, Settings } from 'lucide-react'
+import { ChatPanel } from '../components/chat/ChatPanel'
+import { SearchTab } from '../components/chat/SearchTab'
+import { Plus, Upload, FileText, Search, MoreVertical, Trash2, Download, Eye, Settings, MessageSquare } from 'lucide-react'
 import { formatDistanceToNow, format } from 'date-fns'
 
 interface Workspace {
@@ -121,7 +123,8 @@ export function WorkspacePage() {
     return <div className="text-center py-12"><p className="text-destructive">Workspace not found</p></div>
   }
 
-  const documents = documentsData?.items || []
+  const ws = workspace.data
+  const documents = documentsData?.data?.documents || []
 
   return (
     <div className="space-y-6">
@@ -131,10 +134,10 @@ export function WorkspacePage() {
           <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
             <button onClick={() => navigate('/dashboard')} className="hover:text-foreground">Dashboard</button>
             <span>/</span>
-            <span className="font-medium">{workspace.name}</span>
+            <span className="font-medium">{ws?.name}</span>
           </nav>
-          <h1 className="text-3xl font-bold tracking-tight">{workspace.name}</h1>
-          {workspace.description && <p className="text-muted-foreground mt-1">{workspace.description}</p>}
+          <h1 className="text-3xl font-bold tracking-tight">{ws?.name}</h1>
+          {ws?.description && <p className="text-muted-foreground mt-1">{ws.description}</p>}
         </div>
         <div className="flex items-center gap-2">
           <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
@@ -202,43 +205,70 @@ export function WorkspacePage() {
 
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-4">
-        <StatCard title="Documents" value={workspace.document_count} icon={FileText} />
-        <StatCard title="Members" value={workspace.member_count} icon={Settings} />
-        <StatCard title="Created" value={formatDistanceToNow(new Date(workspace.created_at), { addSuffix: true })} icon={Settings} />
+        <StatCard title="Documents" value={ws?.document_count ?? 0} icon={FileText} />
+        <StatCard title="Members" value={ws?.member_count ?? 0} icon={Settings} />
+        <StatCard title="Created" value={ws?.created_at ? formatDistanceToNow(new Date(ws.created_at), { addSuffix: true }) : '—'} icon={Settings} />
       </div>
 
-      {/* Documents */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>Documents</CardTitle>
-              <CardDescription>Manage your workspace documents</CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {documentsLoading ? (
-            <div className="flex items-center justify-center py-12"><LoadingSpinner /></div>
-          ) : documents.length === 0 ? (
-            <div className="text-center py-12">
-              <FileText className="h-12 w-12 mx-auto text-muted-foreground/50 mb-4" />
-              <h3 className="text-lg font-medium mb-2">No documents yet</h3>
-              <p className="text-muted-foreground mb-6">Upload your first document to get started</p>
-              <Button onClick={() => setUploadDialogOpen(true)}>
-                <Upload className="h-4 w-4 mr-2" />
-                Upload Document
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {documents.map((doc: Document) => (
-                <DocumentRow key={doc.id} document={doc} onDelete={() => handleDelete(doc.id, doc.original_filename)} />
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      {/* Tabs for Documents, Search, Chat */}
+      <Tabs defaultValue="documents" className="space-y-4">
+        <TabsList className="grid w-full grid-cols-3">
+          <TabsTrigger value="documents">
+            <FileText className="h-4 w-4 mr-2" />
+            Documents
+          </TabsTrigger>
+          <TabsTrigger value="search">
+            <Search className="h-4 w-4 mr-2" />
+            Search
+          </TabsTrigger>
+          <TabsTrigger value="chat">
+            <MessageSquare className="h-4 w-4 mr-2" />
+            Chat
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="documents">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle>Documents</CardTitle>
+                  <CardDescription>Manage your workspace documents</CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {docsLoading ? (
+                <div className="flex items-center justify-center py-12"><LoadingSpinner /></div>
+              ) : documents.length === 0 ? (
+                <div className="text-center py-12">
+                  <FileText className="h-12 w-12 mx-auto text-muted-foreground/50 mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No documents yet</h3>
+                  <p className="text-muted-foreground mb-6">Upload your first document to get started</p>
+                  <Button onClick={() => setUploadDialogOpen(true)}>
+                    <Upload className="h-4 w-4 mr-2" />
+                    Upload Document
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {documents.map((doc: Document) => (
+                    <DocumentRow key={doc.id} document={doc} onDelete={() => handleDelete(doc.id, doc.original_filename)} />
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="search">
+          <SearchTab workspaceId={workspaceId!} />
+        </TabsContent>
+
+        <TabsContent value="chat">
+          <ChatPanel workspaceId={workspaceId!} />
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

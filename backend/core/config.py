@@ -3,7 +3,7 @@ Core configuration for NexusAI backend.
 Uses Pydantic Settings for type-safe configuration management.
 """
 from functools import lru_cache
-from typing import List, Optional
+from typing import Optional
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     PASSWORD_MIN_LENGTH: int = 8
 
     # Database
-    DATABASE_URL: str = Field(default="postgresql+asyncpg://postgres:postgres@localhost:5432/nexus_ai")
+    DATABASE_URL: str = Field(default="sqlite+aiosqlite:///./nexus_ai.db")
     DATABASE_POOL_SIZE: int = 10
     DATABASE_MAX_OVERFLOW: int = 20
     DATABASE_POOL_TIMEOUT: int = 30
@@ -48,16 +48,16 @@ class Settings(BaseSettings):
     REDIS_MAX_CONNECTIONS: int = 50
 
     # CORS
-    CORS_ORIGINS: List[str] = Field(default=["http://localhost:5173", "http://localhost:3000"])
+    CORS_ORIGINS: list[str] = Field(default=["http://localhost:5173", "http://localhost:3000"])
     CORS_ALLOW_CREDENTIALS: bool = True
-    CORS_ALLOW_METHODS: List[str] = ["*"]
-    CORS_ALLOW_HEADERS: List[str] = ["*"]
+    CORS_ALLOW_METHODS: list[str] = ["*"]
+    CORS_ALLOW_HEADERS: list[str] = ["*"]
 
     # File Storage
     STORAGE_TYPE: str = Field(default="local", pattern="^(local|s3|r2)$")
     STORAGE_LOCAL_PATH: str = "./storage"
     STORAGE_MAX_FILE_SIZE: int = 50 * 1024 * 1024  # 50MB
-    STORAGE_ALLOWED_TYPES: List[str] = [
+    STORAGE_ALLOWED_TYPES: list[str] = [
         "application/pdf",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "text/plain",
@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     ]
 
     # AI Providers
+    # OLLAMA_BASE_URL is the only provider used in Phase 2.
+    # The keys below are reserved for future phases and are not used now.
     OPENAI_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
     ANTHROPIC_API_KEY: Optional[str] = None
@@ -98,9 +100,16 @@ class Settings(BaseSettings):
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
-    def parse_cors_origins(cls, v: str | List[str]) -> List[str]:
+    def parse_cors_origins(cls, v: str | list[str]) -> list[str]:
         if isinstance(v, str):
             return [origin.strip() for origin in v.split(",")]
+        return v
+
+    @field_validator("CORS_ALLOW_METHODS", "CORS_ALLOW_HEADERS", "STORAGE_ALLOWED_TYPES", mode="before")
+    @classmethod
+    def parse_comma_list(cls, v: str | list[str]) -> list[str]:
+        if isinstance(v, str):
+            return [item.strip() for item in v.split(",")]
         return v
 
 

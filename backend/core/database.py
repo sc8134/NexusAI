@@ -1,6 +1,7 @@
 """
 Database configuration and session management.
-Uses SQLAlchemy 2.0 async engine with connection pooling.
+Uses SQLAlchemy 2.0 async engine with connection pooling for PostgreSQL,
+NullPool for SQLite and testing.
 """
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
@@ -23,13 +24,16 @@ class Base(DeclarativeBase):
 
 
 def create_engine() -> AsyncEngine:
-    """Create async database engine with connection pooling."""
-    if settings.ENVIRONMENT == "testing":
-        # Use NullPool for testing to avoid connection issues
+    """Create async database engine with appropriate pooling."""
+    is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+    
+    if settings.ENVIRONMENT == "testing" or is_sqlite:
+        # Use NullPool for SQLite and testing to avoid connection issues
         return create_async_engine(
             settings.DATABASE_URL,
             echo=settings.DEBUG,
             poolclass=NullPool,
+            connect_args={"check_same_thread": False} if is_sqlite else {},
         )
 
     return create_async_engine(

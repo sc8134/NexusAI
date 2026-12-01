@@ -1,6 +1,23 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import { api } from '../services/api'
+/**
+ * useAuth — dev stub.
+ * Auth is disabled during development. Returns a static dev user.
+ * Re-enable full implementation when infrastructure is ready.
+ */
+import React, { createContext, useContext } from 'react'
 import type { User } from '../types'
+
+const DEV_USER: User = {
+  id: 'dev-user',
+  email: 'dev@nexusai.local',
+  full_name: 'Dev User',
+  avatar_url: null,
+  last_login_at: null,
+  role: 'admin',
+  is_active: true,
+  is_verified: true,
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+}
 
 interface AuthContextType {
   user: User | null
@@ -11,53 +28,30 @@ interface AuthContextType {
   refreshUser: () => Promise<void>
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined)
+const AuthContext = createContext<AuthContextType>({
+  user: DEV_USER,
+  loading: false,
+  login: async () => {},
+  register: async () => {},
+  logout: async () => {},
+  refreshUser: async () => {},
+})
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  const refreshUser = useCallback(async () => {
-    try {
-      const response = await api.get('/auth/me')
-      setUser(response.data)
-    } catch {
-      setUser(null)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    refreshUser()
-  }, [refreshUser])
-
-  const login = async (email: string, password: string) => {
-    const response = await api.post('/auth/login', { email, password })
-    setUser(response.data)
-  }
-
-  const register = async (email: string, password: string, fullName?: string) => {
-    const response = await api.post('/auth/register', { email, password, full_name: fullName })
-    setUser(response.data)
-  }
-
-  const logout = async () => {
-    await api.post('/auth/logout')
-    setUser(null)
-  }
-
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{
+      user: DEV_USER,
+      loading: false,
+      login: async () => {},
+      register: async () => {},
+      logout: async () => {},
+      refreshUser: async () => {},
+    }}>
       {children}
     </AuthContext.Provider>
   )
 }
 
 export function useAuth() {
-  const context = useContext(AuthContext)
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
-  return context
+  return useContext(AuthContext)
 }

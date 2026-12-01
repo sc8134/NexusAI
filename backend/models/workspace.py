@@ -15,7 +15,7 @@ from sqlalchemy import (
     Index,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.database import Base
@@ -62,6 +62,7 @@ class Workspace(Base):
         nullable=False,
     )
     settings: Mapped[dict] = mapped_column(
+        JSONB,
         default=dict,
         nullable=False,
     )

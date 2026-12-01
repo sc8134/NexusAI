@@ -1,11 +1,11 @@
 """
 Chunk model for document segmentation and vector embeddings.
-Uses pgvector for semantic search capabilities.
+Uses pgvector for semantic search capabilities (PostgreSQL).
+Falls back to JSON storage for SQLite (development).
 """
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     String,
     Text,
@@ -13,11 +13,26 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    LargeBinary,
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from core.config import settings
 from core.database import Base
+
+
+# Use pgvector for PostgreSQL, JSON for SQLite
+is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+
+if not is_sqlite:
+    try:
+        from pgvector.sqlalchemy import Vector
+        EMBEDDING_TYPE = Vector(768)  # nomic-embed-text (Ollama) dimension
+    except ImportError:
+        EMBEDDING_TYPE = LargeBinary
+else:
+    EMBEDDING_TYPE = Text  # Store as JSON string in SQLite
 
 
 class Chunk(Base):
@@ -27,7 +42,7 @@ class Chunk(Base):
     __table_args__ = (
         Index("ix_chunks_document_id", "document_id"),
         Index("ix_chunks_workspace_id", "workspace_id"),
-        # HNSW index for vector similarity search (created via migration)
+        # HNSW index for vector similarity search (created via migration, PostgreSQL only)
     )
     
     id: Mapped[UUID] = mapped_column(
@@ -59,12 +74,12 @@ class Chunk(Base):
         nullable=False,
     )
     embedding: Mapped[list[float] | None] = mapped_column(
-        Vector(1536),  # OpenAI ada-002 dimension
+        EMBEDDING_TYPE,
         nullable=True,
     )
     metadata_: Mapped[dict] = mapped_column(
         "metadata",
-        JSONB,
+        JSONB if not is_sqlite else Text,
         default=dict,
         nullable=False,
     )
