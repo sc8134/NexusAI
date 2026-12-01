@@ -352,6 +352,26 @@ class CSVParser(DocumentParserBase):
         if len(data_rows) > sample_size:
             text_parts.append(f"\n... and {len(data_rows) - sample_size} more rows")
 
+        # Summary Statistics for numeric columns
+        numeric_stats = []
+        for col_idx, header in enumerate(headers):
+            values = []
+            for row in data_rows:
+                padded = row + [""] * (len(headers) - len(row))
+                try:
+                    values.append(float(padded[col_idx]))
+                except (ValueError, IndexError):
+                    pass
+            if values:
+                col_min = min(values)
+                col_max = max(values)
+                col_mean = sum(values) / len(values)
+                numeric_stats.append(f"  {header}: min={col_min}, max={col_max}, mean={col_mean:.2f}")
+
+        if numeric_stats:
+            text_parts.append("\nSummary Statistics:")
+            text_parts.extend(numeric_stats)
+
         full_text = "\n".join(text_parts)
         word_count = len(full_text.split())
 

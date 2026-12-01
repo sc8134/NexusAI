@@ -1,169 +1,33 @@
 """
-Test configuration and fixtures.
+Test configuration and fixtures — lightweight, no live DB required.
 """
-import asyncio
 import os
+
+# Set DATABASE_URL before any project module imports so SQLAlchemy
+# never tries to connect to PostgreSQL during the test session.
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test.db")
+
 import tempfile
 from pathlib import Path
-from typing import AsyncGenerator
-from uuid import uuid4
 
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
-
-from core.config import settings
-from core.database import Base, get_db
-from main import create_app
-from models.user import User
-from models.workspace import Workspace, WorkspaceMember, WorkspaceRole
-from models.document import Document, DocumentStatus, DocumentType
 
 
-# Test database URL (uses separate test database)
-TEST_DATABASE_URL = "postgresql+asyncpg://postgres:postgres@localhost:5432/nexus_ai_test"
-
-
-@pytest.fixture(scope="session")
-def event_loop():
-    """Create event loop for async tests."""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
-
-
-@pytest.fixture(scope="session")
-async def test_engine():
-    """Create test database engine."""
-    engine = create_async_engine(
-        TEST_DATABASE_URL,
-        echo=False,
-        poolclass=NullPool,
-    )
-    
-    # Create all tables
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    
-    yield engine
-    
-    # Cleanup
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-    await engine.dispose()
-
+# ---------------------------------------------------------------------------
+# File / content fixtures
+# ---------------------------------------------------------------------------
 
 @pytest.fixture
-async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
-    """Create a database session for each test."""
-    async_session = async_sessionmaker(
-        test_engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-        autoflush=False,
-    )
-    
-    async with async_session() as session:
-        yield session
-        await session.rollback()
-
-
-@pytest.fixture
-async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    """Create test client with overridden database dependency."""
-    app = create_app()
-    
-    async def override_get_db():
-        yield db_session
-    
-    app.dependency_overrides[get_db] = override_get_db
-    
-    async with AsyncClient(
-        transport=ASGITransport(app=app),
-        base_url="http://test",
-    ) as client:
-        yield client
-    
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-async def test_user(db_session: AsyncSession) -> User:
-    """Create a test user."""
-    from core.security import get_password_hash
-    
-    user = User(
-        email="test@example.com",
-        password_hash=get_password_hash("testpassword123"),
-        full_name="Test User",
-        is_active=True,
-        is_verified=True,
-    )
-    db_session.add(user)
-    await db_session.commit()
-    await db_session.refresh(user)
-    return user
-
-
-@pytest.fixture
-async def test_workspace(db_session: AsyncSession, test_user: User) -> Workspace:
-    """Create a test workspace."""
-    workspace = Workspace(
-        name="Test Workspace",
-        description="Test workspace for testing",
-        owner_id=test_user.id,
-        is_active=True,
-    )
-    db_session.add(workspace)
-    await db_session.commit()
-    await db_session.refresh(workspace)
-    
-    # Add owner as member
-    member = WorkspaceMember(
-        workspace_id=workspace.id,
-        user_id=test_user.id,
-        role=WorkspaceRole.OWNER,
-    )
-    db_session.add(member)
-    await db_session.commit()
-    
-    return workspace
-
-
-@pytest.fixture
-async def auth_headers(client: AsyncClient, test_user: User) -> dict:
-    """Get authentication headers for test user."""
-    response = await client.post(
-        "/api/v1/auth/login",
-        data={"username": test_user.email, "password": "testpassword123"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
-
-
-@pytest.fixture
-def temp_file():
-    """Create a temporary file for testing."""
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as f:
-        f.write(b"This is a test document.\nIt has multiple lines.\nFor testing purposes.")
-        temp_path = f.name
-    
-    yield Path(temp_path)
-    
-    # Cleanup
-    try:
-        os.unlink(temp_path)
-    except OSError:
-        pass
+def temp_file(tmp_path):
+    """Create a temporary text file for testing."""
+    p = tmp_path / "test.txt"
+    p.write_bytes(b"This is a test document.\nIt has multiple lines.\nFor testing purposes.")
+    return p
 
 
 @pytest.fixture
 def sample_pdf_content() -> bytes:
-    """Sample PDF content for testing."""
-    # Minimal valid PDF with actual text content embedded
+    """Minimal valid PDF with embedded text for testing."""
     return b"""%PDF-1.4
 1 0 obj
 << /Type /Catalog /Pages 2 0 R >>
@@ -204,7 +68,10 @@ def sample_csv_content() -> str:
     return SAMPLE_CSV
 
 
+# ---------------------------------------------------------------------------
 # Service fixtures
+# ---------------------------------------------------------------------------
+
 @pytest.fixture
 def document_parser():
     """Get document parser instance."""
@@ -224,7 +91,10 @@ def text_chunker():
     return get_text_chunker(config)
 
 
-# Test data
+# ---------------------------------------------------------------------------
+# Sample text constants
+# ---------------------------------------------------------------------------
+
 SAMPLE_TEXT = """# Introduction
 
 This is a sample document for testing the chunking functionality.

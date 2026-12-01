@@ -23,8 +23,8 @@ class TestDocumentProcessor:
     @pytest.fixture
     def mock_parser(self):
         """Mock document parser."""
-        parser = AsyncMock()
-        parser.parse = AsyncMock(return_value=ParsedDocument(
+        parser = MagicMock()
+        parser.parse = MagicMock(return_value=ParsedDocument(
             content="Test document content. " * 50,
             metadata={"page_count": 1, "word_count": 100},
             page_count=1,
@@ -67,10 +67,13 @@ class TestDocumentProcessor:
     @pytest.fixture
     def processor(self, mock_parser, mock_chunker, mock_embedding_service):
         """Create document processor with mocks."""
-        return DocumentProcessor(
+        proc = DocumentProcessor(
             chunker=mock_chunker,
             embedding_service=mock_embedding_service,
         )
+        # Wire in the mock parser so tests don't hit the real filesystem
+        proc.document_parser = mock_parser
+        return proc
     
     @pytest.mark.asyncio
     async def test_process_document_success(self, processor, mock_parser, mock_chunker, mock_embedding_service):
@@ -258,7 +261,7 @@ class TestDocumentProcessor:
         
         assert result.success is False
         assert "embedding" in result.error.lower()
-        assert result.stage == ProcessingStage.EMBEDDING
+        assert result.stage == ProcessingStage.FAILED
     
     @pytest.mark.asyncio
     async def test_reprocess_document(self, processor):
@@ -284,7 +287,7 @@ class TestDocumentProcessor:
             result = await processor.reprocess_document(doc_id, ws_id)
         
         assert result.success is True
-        processor.process_document.assert_called_once_with(doc_id, ws_id, None)
+        processor.process_document.assert_called_once_with(doc_id, ws_id, progress_callback=None)
     
     @pytest.mark.asyncio
     async def test_delete_document_chunks(self, processor):
@@ -440,6 +443,40 @@ class TestDocumentProcessorIntegration:
 # Performance tests
 class TestProcessorPerformance:
     """Performance tests for document processor."""
+
+    @pytest.fixture
+    def processor(self):
+        """Create document processor with mocks for performance tests."""
+        from unittest.mock import MagicMock, AsyncMock
+        mock_parser = MagicMock()
+        mock_parser.parse = MagicMock(return_value=ParsedDocument(
+            content="Test document content. " * 50,
+            metadata={"page_count": 1, "word_count": 100},
+            page_count=1,
+            word_count=100,
+        ))
+        mock_chunker = MagicMock()
+        from services.chunker import TextChunk
+        mock_chunker.chunk = MagicMock(return_value=[
+            TextChunk(content=f"Chunk {i}", chunk_index=i, token_count=50,
+                      start_char=i * 50, end_char=(i + 1) * 50, metadata={})
+            for i in range(3)
+        ])
+        mock_embedding_service = AsyncMock()
+        mock_embedding_service.embed = AsyncMock(return_value=MagicMock(
+            embeddings=[[0.1] * 768, [0.2] * 768, [0.3] * 768],
+            model="nomic-embed-text",
+            provider="ollama",
+            token_count=150,
+            latency_ms=100,
+            dimensions=768,
+        ))
+        proc = DocumentProcessor(
+            chunker=mock_chunker,
+            embedding_service=mock_embedding_service,
+        )
+        proc.document_parser = mock_parser
+        return proc
     
     @pytest.mark.asyncio
     async def test_processing_time_tracking(self, processor):

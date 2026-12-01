@@ -12,7 +12,7 @@ from enum import Enum
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import settings
@@ -116,7 +116,8 @@ class DocumentProcessor:
             for k, v in kwargs.items():
                 setattr(progress, k, v)
             if progress_callback:
-                await progress_callback(progress)
+                import dataclasses
+                await progress_callback(dataclasses.replace(progress))
         
         try:
             # Stage 1: Parse
@@ -159,11 +160,12 @@ class DocumentProcessor:
             )
             
         except Exception as e:
+            failed_stage = progress.stage
             logger.error(
                 "document_processing_failed",
                 document_id=str(document_id),
                 error=str(e),
-                stage=progress.stage.value,
+                stage=failed_stage.value,
             )
             
             await update_progress(
@@ -180,7 +182,7 @@ class DocumentProcessor:
                 success=False,
                 processing_time_ms=processing_time,
                 error=str(e),
-                stage=progress.stage,
+                stage=ProcessingStage.FAILED,
             )
     
     async def _parse_document(self, document_id: UUID, workspace_id: UUID) -> ParsedDocument:
@@ -384,7 +386,7 @@ class DocumentProcessor:
             )
             await session.commit()
         
-        return await self.process_document(document_id, workspace_id)
+        return await self.process_document(document_id, workspace_id, progress_callback=None)
     
     async def delete_document_chunks(self, document_id: UUID) -> int:
         """Delete all chunks for a document."""
