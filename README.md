@@ -62,17 +62,44 @@ Instead of asking generic AI questions, users interact with their own informatio
 
 ## Development Mode
 
-Authentication and the database are **both disabled in development**. The app runs entirely on in-memory mock data — no PostgreSQL, Redis, or Ollama installation required.
+**No database, Redis, or Ollama required** to run in development mode. The app runs entirely on in-memory mock data — no external services needed.
 
-This is intentional for the current phase. All the real implementations exist in the codebase and will be connected in the final phase.
+All routes serve in-memory mock data by default. Database integration (PostgreSQL + pgvector) will be wired in a future phase.
+
+### Completed Phases
+
+| Phase | Description | Status |
+|---|---|---|
+| **Phase 1** | Auth (JWT + HttpOnly cookies), workspaces, multi-tenant RBAC | ✅ Architecturally complete |
+| **Phase 2** | Document processing (parse → chunk → embed), vector search, pgvector | ✅ Architecturally complete |
+| **Phase 3** | AI workspace, RAG chat, local LLM (Ollama), conversation history | ✅ Architecturally complete |
+
+### Running the Backend
+
+```bash
+cd nexus-ai/backend
+.venv\Scripts\python.exe -m uvicorn main:app --port 8001 --reload
+```
+
+### Enabling AI Chat
+
+Install [Ollama](https://ollama.com) and pull the model:
+
+```bash
+ollama pull qwen3:8b
+```
+
+Once Ollama is running, the chat routes will use the local LLM instead of returning mock responses.
+
+### Infrastructure Summary
 
 | Feature | Dev status | Production plan |
 |---|---|---|
-| Authentication | Disabled — no login/register | JWT + HttpOnly cookies (backend complete) |
+| Authentication | Disabled — no login/register required | JWT + HttpOnly cookies (backend complete) |
 | Database | Mock in-memory data | PostgreSQL 16 + pgvector |
 | Vector search | Mock results | pgvector HNSW semantic + hybrid search |
 | Document processing | Instant mock indexing | parse → chunk → embed pipeline (complete) |
-| AI chat | Mock replies | Ollama local LLM (Phase 3) |
+| AI chat | Mock replies (or live with Ollama) | Ollama local LLM (complete) |
 | Background jobs | No-op | ARQ + Redis worker (complete) |
 
 > **To re-enable infrastructure:** Restore the original `core/__init__.py`, `main.py`, and route files from git history. Set up PostgreSQL + Redis, run `alembic upgrade head`, start Ollama, and the full system is ready.
