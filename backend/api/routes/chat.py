@@ -1,19 +1,30 @@
 """
-Chat routes — mock data (development mode, Phase 3 stub).
-Real RAG + LLM implementation planned for Phase 3.
+Chat routes — full Phase 3 implementation.
+
+Tries Ollama LLM + RAG when available; falls back to a helpful mock
+response so the app works with no DB, no Redis, and no Ollama.
 """
+import asyncio
+import json
 from datetime import datetime, timezone
+from typing import AsyncGenerator, Optional
 from uuid import uuid4
+
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import Optional
+
+from mock.store import conversations, messages
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
-# In-memory conversations store
-_conversations: dict[str, dict] = {}
-_messages: dict[str, list] = {}
+_FALLBACK_MSG = (
+    "LLM not connected. Start Ollama and run 'ollama pull qwen3:8b' to enable AI responses. "
+    "Your message was saved to the conversation."
+)
 
+
+# ── Pydantic models ──────────────────────────────────────────────────────────
 
 class ConversationCreate(BaseModel):
     title: str
@@ -31,15 +42,37 @@ class ChatRequest(BaseModel):
     use_context: bool = True
 
 
-@router.get("/conversations")
-async def list_conversations(workspace_id: str = ""):
-    items = [c for c in _conversations.values() if c["workspace_id"] == workspace_id]
-    return {"conversations": items, "total": len(items), "page": 1, "page_size": 50, "total_pages": 1}
+# ── Helpers ───────────────────────────────────────────────────────────────────
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _get_or_create_conversation(cid: Optional[str], workspace_id: str) -> str:
+    """Return existing conversation id or create a new one."""
+    if cid and cid in conversations:
+        return cid
+    new_id = f"conv-{uuid4().hex[:8]}"
+    now = _now()
+    conversations[new_id] = {
+        "id": new_id,
+        "workspace_id": workspace_id,
+        "user_id": "dev-user",
+        "title": "New conversation",
+        "metadata": {},
+        "created_at": now,
+        "updated_at": now,
+        "message_count": 0,
+    }
+    messages[new_id] = []
+    return new_id
+
+
+# ── Conversation CRUD ─────────────────────────────────────────────────────────
 
 @router.post("/conversations")
 async def create_conversation(data: ConversationCreate):
-    now = datetime.now(timezone.utc).isoformat()
+    now = _now()
     cid = f"conv-{uuid4().hex[:8]}"
     conv = {
         "id": cid,
@@ -51,104 +84,272 @@ async def create_conversation(data: ConversationCreate):
         "updated_at": now,
         "message_count": 0,
     }
-    _conversations[cid] = conv
-    _messages[cid] = []
+    conversations[cid] = conv
+    messages[cid] = []
     return conv
+
+
+@router.get("/conversations")
+async def list_conversations(workspace_id: str = ""):
+    items = [c for c in conversations.values() if c["workspace_id"] == workspace_id]
+    return {"conversations": items, "total": len(items), "page": 1, "page_size": 50, "total_pages": 1}
 
 
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(conversation_id: str):
-    conv = _conversations.get(conversation_id)
+    conv = conversations.get(conversation_id)
     if not conv:
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Conversation not found"})
-    return {"conversation": conv, "messages": _messages.get(conversation_id, [])}
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "NOT_FOUND", "message": "Conversation not found"},
+        )
+    return {"conversation": conv, "messages": messages.get(conversation_id, [])}
 
 
 @router.patch("/conversations/{conversation_id}")
 async def update_conversation(conversation_id: str, data: ConversationUpdate):
-    conv = _conversations.get(conversation_id)
+    conv = conversations.get(conversation_id)
     if not conv:
-        raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Conversation not found"})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "NOT_FOUND", "message": "Conversation not found"},
+        )
     if data.title:
         conv["title"] = data.title
-    conv["updated_at"] = datetime.now(timezone.utc).isoformat()
+    conv["updated_at"] = _now()
     return conv
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: str):
-    _conversations.pop(conversation_id, None)
-    _messages.pop(conversation_id, None)
+    conversations.pop(conversation_id, None)
+    messages.pop(conversation_id, None)
 
+
+# ── Chat endpoints ────────────────────────────────────────────────────────────
 
 @router.post("")
 async def chat(request: ChatRequest):
-    now = datetime.now(timezone.utc).isoformat()
+    now = _now()
+    cid = _get_or_create_conversation(request.conversation_id, request.workspace_id)
 
-    # Get or create conversation
-    if request.conversation_id and request.conversation_id in _conversations:
-        cid = request.conversation_id
-    else:
-        cid = f"conv-{uuid4().hex[:8]}"
-        _conversations[cid] = {
-            "id": cid,
-            "workspace_id": request.workspace_id,
-            "user_id": "dev-user",
-            "title": request.message[:60],
-            "metadata": {},
-            "created_at": now,
-            "updated_at": now,
-            "message_count": 0,
-        }
-        _messages[cid] = []
+    # Persist user message first
+    if request.message[:60] and conversations[cid]["title"] == "New conversation":
+        conversations[cid]["title"] = request.message[:60]
 
-    # Add user message
-    user_msg = {"id": f"msg-{uuid4().hex[:8]}", "role": "user", "content": request.message, "created_at": now}
-    _messages[cid].append(user_msg)
+    user_msg = {
+        "id": f"msg-{uuid4().hex[:8]}",
+        "role": "user",
+        "content": request.message,
+        "created_at": now,
+    }
+    messages[cid].append(user_msg)
 
-    # Mock assistant response
-    reply = (
-        f"[Dev mock] You asked: \"{request.message}\"\n\n"
-        "Chat with documents is a Phase 3 feature. "
-        "Once Ollama and the vector database are connected, "
-        "I'll retrieve relevant context from your documents and answer properly."
-    )
+    reply = _FALLBACK_MSG
+    context_chunks: list = []
+    tokens_used = 0
+
+    # Try live LLM + RAG (lazy imports to avoid DB engine init at module load)
+    try:
+        from ai.providers.ollama import OllamaLLMProvider, LLMConfig, ChatMessage
+
+        llm_config = LLMConfig()
+        provider = OllamaLLMProvider(llm_config)
+
+        # Build history
+        history = [
+            ChatMessage(role=m["role"], content=m["content"])
+            for m in messages[cid][:-1]  # exclude the user msg we just added
+            if m["role"] in ("user", "assistant")
+        ]
+
+        # Context retrieval (best-effort)
+        context = ""
+        if request.use_context:
+            try:
+                from services.vector_search import get_vector_search_service
+                from ai.context_retrieval import ContextRetriever, RetrievalConfig
+                from uuid import UUID as _UUID
+
+                vs = get_vector_search_service()
+                retriever = ContextRetriever(vector_search=vs)
+                cfg = RetrievalConfig(max_context_tokens=4000)
+                search_resp = await vs.search(
+                    query=request.message,
+                    workspace_id=_UUID(request.workspace_id) if len(request.workspace_id) == 36 else None,
+                    search_type=cfg.search_type,
+                    limit=cfg.max_context_chunks * 2,
+                )
+                context, context_chunks_obj = retriever._build_context(
+                    search_resp.results, cfg.max_context_tokens
+                )
+                context_chunks = [
+                    {
+                        "document": cc.document.original_filename,
+                        "score": cc.score,
+                        "chunk_index": cc.chunk.chunk_index,
+                    }
+                    for cc in context_chunks_obj
+                ]
+            except Exception:
+                pass
+
+        from ai.providers.ollama import ChatMessage as _CM
+        default_system = "You are NexusAI, a personal intelligence assistant. Answer helpfully."
+        llm_messages = [_CM(role="system", content=default_system)]
+        if context:
+            llm_messages.append(_CM(role="system", content=f"CONTEXT:\n{context}"))
+        llm_messages.extend(history)
+        llm_messages.append(_CM(role="user", content=request.message))
+
+        llm_resp = await provider.chat(llm_messages, llm_config)
+        reply = llm_resp.content
+        tokens_used = llm_resp.tokens_prompt + llm_resp.tokens_completion
+    except Exception:
+        # LLM unavailable — fallback already set
+        pass
+
     assistant_msg = {
         "id": f"msg-{uuid4().hex[:8]}",
         "role": "assistant",
         "content": reply,
-        "created_at": now,
-        "token_count": len(reply.split()),
-        "metadata": {"mock": True},
+        "created_at": _now(),
+        "token_count": tokens_used or len(reply.split()),
+        "metadata": {},
     }
-    _messages[cid].append(assistant_msg)
-    _conversations[cid]["message_count"] = len(_messages[cid])
-    _conversations[cid]["updated_at"] = now
+    messages[cid].append(assistant_msg)
+    conversations[cid]["message_count"] = len(messages[cid])
+    conversations[cid]["updated_at"] = _now()
 
     return {
         "message": assistant_msg,
         "conversation_id": cid,
-        "context_chunks": [],
-        "tokens_used": len(reply.split()),
+        "context_chunks": context_chunks,
+        "tokens_used": tokens_used or len(reply.split()),
     }
 
 
+@router.post("/stream")
+async def chat_stream(request: ChatRequest):
+    """SSE streaming endpoint. Each event: `data: <json>\\n\\n`."""
+
+    cid = _get_or_create_conversation(request.conversation_id, request.workspace_id)
+    now = _now()
+
+    if request.message[:60] and conversations[cid]["title"] == "New conversation":
+        conversations[cid]["title"] = request.message[:60]
+
+    user_msg = {
+        "id": f"msg-{uuid4().hex[:8]}",
+        "role": "user",
+        "content": request.message,
+        "created_at": now,
+    }
+    messages[cid].append(user_msg)
+
+    async def _ollama_stream() -> AsyncGenerator[str, None]:
+        try:
+            from ai.providers.ollama import OllamaLLMProvider, LLMConfig, ChatMessage
+
+            llm_config = LLMConfig()
+            provider = OllamaLLMProvider(llm_config)
+
+            history = [
+                ChatMessage(role=m["role"], content=m["content"])
+                for m in messages[cid][:-1]
+                if m["role"] in ("user", "assistant")
+            ]
+            default_system = "You are NexusAI, a personal intelligence assistant."
+            llm_messages = [
+                ChatMessage(role="system", content=default_system),
+                *history,
+                ChatMessage(role="user", content=request.message),
+            ]
+
+            full_reply = ""
+            async for chunk in provider.stream_chat(llm_messages, llm_config):
+                full_reply += chunk.content
+                payload = json.dumps({"content": chunk.content, "done": chunk.done})
+                yield f"data: {payload}\n\n"
+                if chunk.done:
+                    break
+
+            # Persist final assistant message
+            assistant_msg = {
+                "id": f"msg-{uuid4().hex[:8]}",
+                "role": "assistant",
+                "content": full_reply,
+                "created_at": _now(),
+                "token_count": len(full_reply.split()),
+                "metadata": {},
+            }
+            messages[cid].append(assistant_msg)
+            conversations[cid]["message_count"] = len(messages[cid])
+            conversations[cid]["updated_at"] = _now()
+
+        except Exception:
+            # Stream fallback character-by-character
+            full_reply = _FALLBACK_MSG
+            for char in full_reply:
+                payload = json.dumps({"content": char, "done": False})
+                yield f"data: {payload}\n\n"
+                await asyncio.sleep(0)
+            payload = json.dumps({"content": "", "done": True})
+            yield f"data: {payload}\n\n"
+
+            assistant_msg = {
+                "id": f"msg-{uuid4().hex[:8]}",
+                "role": "assistant",
+                "content": full_reply,
+                "created_at": _now(),
+                "token_count": len(full_reply.split()),
+                "metadata": {},
+            }
+            messages[cid].append(assistant_msg)
+            conversations[cid]["message_count"] = len(messages[cid])
+            conversations[cid]["updated_at"] = _now()
+
+    return StreamingResponse(_ollama_stream(), media_type="text/event-stream")
+
+
+# ── Utility endpoints ─────────────────────────────────────────────────────────
+
 @router.get("/models")
 async def list_models():
+    mock_models = ["qwen3:8b", "llama3:8b", "deepseek-r1:8b", "phi3:medium"]
+    try:
+        import ollama as _ollama
+        result = _ollama.list()
+        model_names = [m["name"] for m in (result.get("models") or [])]
+        if model_names:
+            return {"models": model_names, "provider": "ollama", "healthy": True}
+    except Exception:
+        pass
     return {
-        "current_model": "mock",
+        "models": mock_models,
         "provider": "mock",
         "healthy": False,
-        "recommended_models": ["qwen3:8b", "llama3:8b", "deepseek-r1:8b", "phi3:medium"],
-        "note": "Ollama not connected in dev mode",
+        "note": "Ollama not connected — mock model list",
     }
 
 
 @router.get("/health")
 async def chat_health():
-    return {
-        "status": "mock",
-        "llm": {"healthy": False, "note": "Ollama not connected in dev mode"},
-        "embeddings": {"healthy": False, "note": "Ollama not connected in dev mode"},
-        "overall_healthy": False,
-    }
+    try:
+        from ai.providers.ollama import OllamaLLMProvider, LLMConfig
+
+        provider = OllamaLLMProvider(LLMConfig())
+        result = await provider.health_check()
+        return {
+            "status": "healthy" if result.get("healthy") else "unhealthy",
+            "llm": result,
+            "embeddings": {"healthy": result.get("healthy", False)},
+            "overall_healthy": result.get("healthy", False),
+        }
+    except Exception as exc:
+        return {
+            "status": "unhealthy",
+            "llm": {"healthy": False, "error": str(exc)},
+            "embeddings": {"healthy": False},
+            "overall_healthy": False,
+        }

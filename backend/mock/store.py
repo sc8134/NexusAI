@@ -144,6 +144,10 @@ documents: dict[str, dict] = {
 }
 
 # ── Search results ────────────────────────────────────────────────────────────
+# ── Conversations (Phase 3 chat) ──────────────────────────────────────────────
+conversations: dict[str, dict] = {}
+messages: dict[str, list] = {}
+
 MOCK_SEARCH_RESULTS = [
     {
         "chunk_id": "chunk-1",
