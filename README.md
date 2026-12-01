@@ -8,7 +8,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)](https://typescriptlang.org)
 [![pgvector](https://img.shields.io/badge/pgvector-0.5-336791?logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
 [![Ollama](https://img.shields.io/badge/Ollama-Local_AI-black?logo=ollama&logoColor=white)](https://ollama.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-Proprietary-red.svg)](#)
 
 ---
 
@@ -320,7 +320,7 @@ STORAGE_MAX_FILE_SIZE=52428800
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+All rights reserved. This project and its source code are proprietary and confidential. No part of this codebase may be copied, distributed, or used without explicit written permission from the author.
 
 ---
 
