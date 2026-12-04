@@ -99,6 +99,21 @@ class Workspace(Base):
         back_populates="workspace",
         cascade="all, delete-orphan",
     )
+    repositories: Mapped[list["Repository"]] = relationship(
+        "Repository",
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+    )
+    watched_folders: Mapped[list["WatchedFolder"]] = relationship(
+        "WatchedFolder",
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+    )
+    sync_items: Mapped[list["SyncItem"]] = relationship(
+        "SyncItem",
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+    )
     
     def __repr__(self) -> str:
         return f"<Workspace(id={self.id}, name={self.name}, owner_id={self.owner_id})>"

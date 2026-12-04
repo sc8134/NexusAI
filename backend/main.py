@@ -1,20 +1,21 @@
 """
-NexusAI Backend — development mode (mock data, no DB/Redis required).
+NexusAI Backend — dual-mode (APP_MODE=mock|real).
 
-Real infrastructure (PostgreSQL, pgvector, Redis, Ollama) will be wired
-in the final phase. For now all routes serve in-memory mock data.
+mock (default): no DB, Redis, or Ollama required — all routes use in-memory data.
+real:           PostgreSQL + pgvector + Redis + Ollama (graceful fallback on connect error).
 """
+from contextlib import asynccontextmanager
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from api.routes.auth import router as auth_router
-from api.routes.workspaces import router as workspaces_router
-from api.routes.documents import router as documents_router
-from api.routes.search import router as search_router
-from api.routes.chat import router as chat_router
+from core.mode import is_mock_mode
+
+logger = logging.getLogger("nexusai")
 
 API_PREFIX = "/api/v1"
 
@@ -23,14 +24,80 @@ CORS_ORIGINS = [
     "http://localhost:3000",
 ]
 
+# Track service health for the /health endpoint
+_service_status: dict = {}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _service_status
+    if is_mock_mode():
+        logger.info("NexusAI starting in MOCK mode — no infrastructure required")
+        _service_status = {
+            "database": "skipped",
+            "ollama": "skipped",
+            "redis": "skipped",
+        }
+    else:
+        logger.info("NexusAI starting in REAL mode — connecting to infrastructure")
+        _service_status = {
+            "database": "skipped",
+            "ollama": "skipped",
+            "redis": "skipped",
+        }
+        # Database init
+        try:
+            from core.database import init_db
+            await init_db()
+            _service_status["database"] = "connected"
+            logger.info("Database initialized")
+        except Exception as exc:
+            logger.warning("Database init failed — continuing without DB: %s", exc)
+
+        # Redis connect check
+        try:
+            from core.config import settings
+            import aioredis  # type: ignore[import]
+            redis = await aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=2)
+            await redis.ping()
+            await redis.close()
+            _service_status["redis"] = "connected"
+            logger.info("Redis connected")
+        except Exception as exc:
+            logger.warning("Redis not available — continuing without Redis: %s", exc)
+
+        # Ollama health check
+        try:
+            from ai.providers.ollama import OllamaLLMProvider, LLMConfig
+            provider = OllamaLLMProvider(LLMConfig())
+            result = await provider.health_check()
+            if result.get("healthy"):
+                _service_status["ollama"] = "healthy"
+                logger.info("Ollama connected")
+            else:
+                logger.warning("Ollama not healthy — continuing without Ollama")
+        except Exception as exc:
+            logger.warning("Ollama not available — continuing without Ollama: %s", exc)
+
+    yield
+
+    # Shutdown
+    if not is_mock_mode():
+        try:
+            from core.database import close_db
+            await close_db()
+        except Exception:
+            pass
+
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="NexusAI",
         version="0.1.0",
-        description="Personal Intelligence Operating System API — dev/mock mode",
+        description="Personal Intelligence Operating System API",
         docs_url="/docs",
         redoc_url="/redoc",
+        lifespan=lifespan,
     )
 
     app.add_middleware(
@@ -53,6 +120,12 @@ def create_app() -> FastAPI:
         detail = exc.detail if isinstance(exc.detail, dict) else {"code": "HTTP_ERROR", "message": str(exc.detail)}
         return JSONResponse(status_code=exc.status_code, content=detail)
 
+    from api.routes.auth import router as auth_router
+    from api.routes.workspaces import router as workspaces_router
+    from api.routes.documents import router as documents_router
+    from api.routes.search import router as search_router
+    from api.routes.chat import router as chat_router
+
     app.include_router(auth_router,       prefix=API_PREFIX)
     app.include_router(workspaces_router, prefix=API_PREFIX)
     app.include_router(documents_router,  prefix=API_PREFIX)
@@ -61,14 +134,21 @@ def create_app() -> FastAPI:
 
     @app.get(API_PREFIX + "/health", tags=["Health"])
     async def health():
-        return {"status": "healthy", "mode": "development/mock", "version": "0.1.0"}
+        mode = "mock" if is_mock_mode() else "real"
+        return {
+            "status": "healthy",
+            "mode": mode,
+            "version": "0.1.0",
+            "services": _service_status,
+        }
 
     @app.get("/", tags=["Root"])
     async def root():
+        mode = "mock" if is_mock_mode() else "real"
         return {
             "name": "NexusAI",
             "version": "0.1.0",
-            "mode": "development/mock — no DB or infrastructure required",
+            "mode": mode,
             "docs": "/docs",
             "health": f"{API_PREFIX}/health",
         }

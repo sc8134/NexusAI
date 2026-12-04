@@ -102,6 +102,11 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    desktop_clients: Mapped[list["DesktopClient"]] = relationship(
+        "DesktopClient",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
     
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email={self.email}, role={self.role})>"

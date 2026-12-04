@@ -1,17 +1,53 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import React from 'react'
+import { Routes, Route, Navigate, Outlet } from 'react-router-dom'
 import { Layout } from './layouts/Layout'
 import { DashboardPage } from './pages/DashboardPage'
 import { WorkspacePage } from './pages/WorkspacePage'
 import { SettingsPage } from './pages/SettingsPage'
+import { RepositoriesPage } from './pages/RepositoriesPage'
+import { RepositoryDetailPage } from './pages/RepositoryDetailPage'
+import { DesktopPage } from './pages/DesktopPage'
+import { DesktopDetailPage } from './pages/DesktopDetailPage'
+import { LoginPage } from './pages/LoginPage'
+import { RegisterPage } from './pages/RegisterPage'
+import { useAuth } from './hooks/useAuth'
+
+const IS_DEV_MODE = import.meta.env.VITE_DEV_MODE === 'true'
+
+/** Passes through in dev mode; redirects to /login when no user. */
+function PrivateRoute() {
+  const { user, loading } = useAuth()
+  if (IS_DEV_MODE) return <Layout />
+  if (loading) return null
+  return user ? <Layout /> : <Navigate to="/login" replace />
+}
+
+/** Redirects authenticated users away from login/register in real mode. */
+function PublicRoute({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth()
+  if (IS_DEV_MODE) return <Navigate to="/dashboard" replace />
+  if (loading) return null
+  return user ? <Navigate to="/dashboard" replace /> : <>{children}</>
+}
 
 function App() {
   return (
     <Routes>
-      <Route element={<Layout />}>
+      {/* Public auth routes */}
+      <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
+      <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
+
+      {/* Protected app routes — PrivateRoute renders Layout which uses Outlet */}
+      <Route element={<PrivateRoute />}>
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/workspace/:workspaceId" element={<WorkspacePage />} />
+        <Route path="/repositories" element={<RepositoriesPage />} />
+        <Route path="/repositories/:repositoryId" element={<RepositoryDetailPage />} />
+        <Route path="/desktop" element={<DesktopPage />} />
+        <Route path="/desktop/:clientId" element={<DesktopDetailPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
+
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

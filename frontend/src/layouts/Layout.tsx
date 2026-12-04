@@ -1,9 +1,11 @@
 import { Outlet, NavLink } from 'react-router-dom'
-import { Menu, Home, FolderOpen, Settings, Brain } from 'lucide-react'
+import { Menu, Home, FolderOpen, Settings, Brain, Database, GitBranch, Monitor, Cpu } from 'lucide-react'
 import { useState } from 'react'
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
+  { name: 'Repositories', href: '/repositories', icon: GitBranch },
+  { name: 'Desktop', href: '/desktop', icon: Monitor },
   { name: 'Settings', href: '/settings', icon: Settings },
 ]
 

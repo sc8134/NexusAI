@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from mock.store import conversations, messages
 from core.logging import get_logger
+from core.mode import is_mock_mode
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 logger = get_logger(__name__)
@@ -170,11 +171,17 @@ async def chat(request: ChatRequest):
         if request.use_context:
             try:
                 from uuid import UUID as _UUID
-                from services.vector_search import get_vector_search_service
                 from ai.context_retrieval import ContextRetriever, RetrievalConfig
 
                 ws_uuid = _UUID(request.workspace_id)
-                vs = get_vector_search_service()
+
+                if not is_mock_mode():
+                    from api.dependencies import get_vector_search_service
+                    vs = get_vector_search_service()
+                else:
+                    from services.vector_search import get_vector_search_service
+                    vs = get_vector_search_service()
+
                 retriever = ContextRetriever(vector_search=vs)
                 cfg = RetrievalConfig(max_context_tokens=4000)
                 search_resp = await vs.search(

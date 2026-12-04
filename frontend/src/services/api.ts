@@ -180,4 +180,81 @@ export const searchApi = {
     api.get('/documents', { params: { workspace_id: workspaceId, page, page_size: pageSize } }),
 }
 
+export const repositoryApi = {
+  list: (page = 1, pageSize = 50) => 
+    api.get('/repositories', { params: { page, page_size: pageSize } }),
+  create: (data: { name: string; description?: string; local_path?: string }) => 
+    api.post('/repositories', data),
+  clone: (data: { source_url: string; branch?: string; access_token?: string; workspace_id: string }) => 
+    api.post('/repositories/clone', data),
+  get: (id: string) => api.get(`/repositories/${id}`),
+  update: (id: string, data: { name?: string; description?: string; default_branch?: string }) => 
+    api.patch(`/repositories/${id}`, data),
+  delete: (id: string, deleteFiles = false) => 
+    api.delete(`/repositories/${id}`, { params: { delete_files: deleteFiles } }),
+  getStats: (id: string) => api.get(`/repositories/${id}/stats`),
+  getFiles: (id: string, language?: string) => 
+    api.get(`/repositories/${id}/files`, { params: { language } }),
+  getSymbols: (id: string, params?: { kind?: string; file_id?: string; limit?: number; offset?: number }) => 
+    api.get(`/repositories/${id}/symbols`, { params }),
+  searchSymbols: (id: string, query: string, params?: { kinds?: string[]; languages?: string[]; limit?: number }) => 
+    api.get(`/repositories/${id}/symbols/search`, { params: { query, ...params } }),
+  getArchitecture: (id: string) => api.get(`/repositories/${id}/architecture`),
+  analyze: (id: string, data: { include_patterns?: string[]; exclude_patterns?: string[]; max_file_size: number }) => 
+    api.post(`/repositories/${id}/analyze`, data),
+  generateDocumentation: (id: string, data: { doc_types: string[]; target_symbols?: string[]; format?: string }) => 
+    api.post(`/repositories/${id}/documentation`, data),
+  getDocumentation: (id: string, docType?: string) => 
+    api.get(`/repositories/${id}/documentation`, { params: { doc_type: docType } }),
+  export: (id: string, format: 'json' | 'markdown' = 'json') => 
+    api.get(`/repositories/${id}/export`, { params: { format }, responseType: 'blob' }),
+}
+
+export const desktopApi = {
+  // Clients
+  listClients: (page = 1, pageSize = 50) => 
+    api.get('/desktop/clients', { params: { page, page_size: pageSize } }),
+  createClient: (data: { name: string; platform: string; client_version: string; platform_version?: string; config?: Record<string, unknown> }) => 
+    api.post('/desktop/clients', data),
+  getClient: (id: string) => api.get(`/desktop/clients/${id}`),
+  updateClient: (id: string, data: { name?: string; config?: Record<string, unknown>; status?: string }) => 
+    api.patch(`/desktop/clients/${id}`, data),
+  deleteClient: (id: string) => api.delete(`/desktop/clients/${id}`),
+  clientHeartbeat: (data: { client_id: string; status: string; config_hash?: string; metadata?: Record<string, unknown> }) => 
+    api.post('/desktop/clients/heartbeat', data),
+
+  // Folders
+  listFolders: (clientId: string, page = 1, pageSize = 50) => 
+    api.get(`/desktop/clients/${clientId}/folders`, { params: { page, page_size: pageSize } }),
+  createFolder: (clientId: string, data: { path: string; name?: string; recursive?: boolean; workspace_id?: string; include_patterns?: string[]; exclude_patterns?: string[]; max_file_size?: number; config?: Record<string, unknown> }) => 
+    api.post(`/desktop/clients/${clientId}/folders`, data),
+  getFolder: (clientId: string, folderId: string) => api.get(`/desktop/clients/${clientId}/folders/${folderId}`),
+  updateFolder: (clientId: string, folderId: string, data: { name?: string; recursive?: boolean; include_patterns?: string[]; exclude_patterns?: string[]; max_file_size?: number; is_active?: boolean; config?: Record<string, unknown> }) => 
+    api.patch(`/desktop/clients/${clientId}/folders/${folderId}`, data),
+  deleteFolder: (clientId: string, folderId: string) => api.delete(`/desktop/clients/${clientId}/folders/${folderId}`),
+  scanFolder: (clientId: string, folderId: string) => api.post(`/desktop/clients/${clientId}/folders/${folderId}/scan`),
+
+  // Sync Items
+  listSyncItems: (clientId: string, params?: { status?: string; watched_folder_id?: string; workspace_id?: string; page?: number; page_size?: number }) => 
+    api.get(`/desktop/clients/${clientId}/sync-items`, { params }),
+  getSyncItem: (clientId: string, itemId: string) => api.get(`/desktop/clients/${clientId}/sync-items/${itemId}`),
+  updateSyncItem: (clientId: string, itemId: string, data: { status?: string; remote_path?: string; content_hash?: string; size?: number; mime_type?: string; last_modified_local?: string; last_modified_remote?: string; error_message?: string; retry_count?: number }) => 
+    api.patch(`/desktop/clients/${clientId}/sync-items/${itemId}`, data),
+  deleteSyncItem: (clientId: string, itemId: string) => api.delete(`/desktop/clients/${clientId}/sync-items/${itemId}`),
+
+  // Sync Operations
+  sync: (clientId: string, workspaceId?: string) => api.post(`/desktop/clients/${clientId}/sync`, { workspace_id: workspaceId }),
+  getSyncProgress: (clientId: string, taskId: string) => api.get(`/desktop/clients/${clientId}/sync/progress/${taskId}`),
+  getSyncStats: (clientId: string) => api.get(`/desktop/clients/${clientId}/stats`),
+
+  // Events
+  logEvent: (clientId: string, data: { event_type: string; path: string; watched_folder_id?: string; old_path?: string; is_directory?: boolean; size?: number; metadata?: Record<string, unknown> }) => 
+    api.post(`/desktop/clients/${clientId}/events`, data),
+  listEvents: (clientId: string, params?: { watched_folder_id?: string; limit?: number }) => 
+    api.get(`/desktop/clients/${clientId}/events`, { params }),
+
+  // Folders (client-specific)
+  getClient: (id: string) => api.get(`/desktop/clients/${id}`),
+}
+
 export default api

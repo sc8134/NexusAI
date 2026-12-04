@@ -1,27 +1,79 @@
 """
-Document routes — mock data (development mode).
+Document routes — dual mode.
+
+Mock mode: in-memory mock store.
+Real mode: SQLAlchemy async queries against the documents table,
+           with graceful fallback to mock on DB error.
 """
+import logging
 from datetime import datetime, timezone
 from uuid import uuid4
-from fastapi import APIRouter, status, HTTPException, UploadFile, File, Form, Query
 from typing import Optional
-from uuid import UUID
 
+from fastapi import APIRouter, status, HTTPException, UploadFile, File, Form, Query
+
+from core.mode import is_mock_mode
 from mock.store import documents, workspaces
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
+logger = logging.getLogger("nexusai.documents")
 
 
 def _docs_for_workspace(workspace_id: str):
     return [d for d in documents.values() if d["workspace_id"] == workspace_id]
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 @router.get("")
 async def list_documents(workspace_id: str = Query(...)):
+    if not is_mock_mode():
+        try:
+            from core.database import get_db_context
+            from models.document import Document
+            from sqlalchemy import select
+            import uuid as _uuid
+
+            async with get_db_context() as db:
+                result = await db.execute(
+                    select(Document).where(Document.workspace_id == _uuid.UUID(workspace_id))
+                )
+                rows = result.scalars().all()
+            items = [_doc_to_dict(d) for d in rows]
+            return {"documents": items, "total": len(items), "page": 1, "page_size": 50, "total_pages": 1}
+        except ValueError:
+            pass
+        except Exception as exc:
+            logger.warning("list_documents real-mode error, using mock: %s", exc)
+
     if workspace_id not in workspaces:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
     items = _docs_for_workspace(workspace_id)
     return {"documents": items, "total": len(items), "page": 1, "page_size": 50, "total_pages": 1}
+
+
+def _doc_to_dict(d) -> dict:
+    """Convert a Document ORM object to a plain dict."""
+    return {
+        "id": str(d.id),
+        "workspace_id": str(d.workspace_id),
+        "filename": d.filename,
+        "original_filename": d.original_filename or d.filename,
+        "file_type": d.file_type or "",
+        "mime_type": d.mime_type or "application/octet-stream",
+        "file_size": d.file_size or 0,
+        "file_hash": d.file_hash or "",
+        "storage_path": d.storage_path or "",
+        "status": d.status.value if hasattr(d.status, "value") else str(d.status),
+        "error_message": d.error_message,
+        "metadata": d.metadata or {},
+        "chunk_count": d.chunk_count or 0,
+        "created_at": d.created_at.isoformat() if d.created_at else _now(),
+        "updated_at": d.updated_at.isoformat() if d.updated_at else _now(),
+        "processed_at": d.processed_at.isoformat() if d.processed_at else None,
+    }
 
 
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
@@ -29,14 +81,40 @@ async def upload_document(
     workspace_id: str = Form(...),
     file: UploadFile = File(...),
 ):
-    if workspace_id not in workspaces:
+    if workspace_id not in workspaces and is_mock_mode():
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
 
     content = await file.read()
-    now = datetime.now(timezone.utc).isoformat()
+
+    if not is_mock_mode():
+        try:
+            from core.database import get_db_context
+            from models.document import Document
+            import uuid as _uuid
+
+            async with get_db_context() as db:
+                ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else "unknown"
+                doc = Document(
+                    workspace_id=_uuid.UUID(workspace_id),
+                    filename=file.filename,
+                    original_filename=file.filename,
+                    file_type=ext,
+                    mime_type=file.content_type or "application/octet-stream",
+                    file_size=len(content),
+                )
+                db.add(doc)
+                await db.flush()
+                doc_id = str(doc.id)
+                await db.commit()
+
+            return {"id": doc_id, "filename": file.filename, "status": "pending", "message": "Document queued for processing."}
+        except Exception as exc:
+            logger.warning("upload_document real-mode error, using mock: %s", exc)
+
+    # Mock path
+    now = _now()
     ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else "unknown"
     doc_id = f"doc-{uuid4().hex[:8]}"
-
     doc = {
         "id": doc_id,
         "workspace_id": workspace_id,
@@ -47,7 +125,7 @@ async def upload_document(
         "file_size": len(content),
         "file_hash": f"mock-{doc_id}",
         "storage_path": f"/mock/{doc_id}.{ext}",
-        "status": "indexed",          # mock: immediately indexed
+        "status": "indexed",
         "error_message": None,
         "metadata": {"mock": True},
         "chunk_count": max(1, len(content) // 500),
@@ -56,20 +134,31 @@ async def upload_document(
         "processed_at": now,
     }
     documents[doc_id] = doc
-
-    # Update workspace doc count
     workspaces[workspace_id]["document_count"] = len(_docs_for_workspace(workspace_id))
-
-    return {
-        "id": doc_id,
-        "filename": file.filename,
-        "status": "indexed",
-        "message": "Document uploaded (mock — no real processing in dev mode).",
-    }
+    return {"id": doc_id, "filename": file.filename, "status": "indexed", "message": "Document uploaded (mock)."}
 
 
 @router.get("/{document_id}")
 async def get_document(document_id: str):
+    if not is_mock_mode():
+        try:
+            from core.database import get_db_context
+            from models.document import Document
+            from sqlalchemy import select
+            import uuid as _uuid
+
+            async with get_db_context() as db:
+                result = await db.execute(
+                    select(Document).where(Document.id == _uuid.UUID(document_id))
+                )
+                doc = result.scalar_one_or_none()
+            if doc:
+                return _doc_to_dict(doc)
+        except ValueError:
+            pass
+        except Exception as exc:
+            logger.warning("get_document real-mode error, using mock: %s", exc)
+
     doc = documents.get(document_id)
     if not doc:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Document not found"})
@@ -78,19 +167,39 @@ async def get_document(document_id: str):
 
 @router.get("/{document_id}/status")
 async def get_document_status(document_id: str):
-    doc = documents.get(document_id)
-    if not doc:
+    doc_data = None
+    if not is_mock_mode():
+        try:
+            from core.database import get_db_context
+            from models.document import Document
+            from sqlalchemy import select
+            import uuid as _uuid
+
+            async with get_db_context() as db:
+                result = await db.execute(
+                    select(Document).where(Document.id == _uuid.UUID(document_id))
+                )
+                db_doc = result.scalar_one_or_none()
+            if db_doc:
+                doc_data = _doc_to_dict(db_doc)
+        except Exception as exc:
+            logger.warning("get_document_status real-mode error, using mock: %s", exc)
+
+    if doc_data is None:
+        doc_data = documents.get(document_id)
+    if not doc_data:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Document not found"})
+
     progress_map = {"pending": 0, "processing": 50, "indexed": 100, "failed": 0}
     return {
-        "id": doc["id"],
-        "filename": doc["original_filename"],
-        "status": doc["status"],
-        "progress": progress_map.get(doc["status"], 0),
-        "error_message": doc["error_message"],
-        "chunk_count": doc["chunk_count"],
-        "created_at": doc["created_at"],
-        "updated_at": doc["updated_at"],
+        "id": doc_data["id"],
+        "filename": doc_data.get("original_filename", doc_data["filename"]),
+        "status": doc_data["status"],
+        "progress": progress_map.get(doc_data["status"], 0),
+        "error_message": doc_data["error_message"],
+        "chunk_count": doc_data["chunk_count"],
+        "created_at": doc_data["created_at"],
+        "updated_at": doc_data["updated_at"],
     }
 
 
@@ -106,6 +215,27 @@ async def reprocess_document(document_id: str):
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(document_id: str):
+    if not is_mock_mode():
+        try:
+            from core.database import get_db_context
+            from models.document import Document
+            from sqlalchemy import select
+            import uuid as _uuid
+
+            async with get_db_context() as db:
+                result = await db.execute(
+                    select(Document).where(Document.id == _uuid.UUID(document_id))
+                )
+                doc = result.scalar_one_or_none()
+                if doc:
+                    await db.delete(doc)
+                    await db.commit()
+                    return
+        except ValueError:
+            pass
+        except Exception as exc:
+            logger.warning("delete_document real-mode error, using mock: %s", exc)
+
     doc = documents.get(document_id)
     if not doc:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Document not found"})

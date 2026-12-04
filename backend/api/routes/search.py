@@ -1,14 +1,21 @@
 """
-Search routes — mock data (development mode).
+Search routes — dual mode.
+
+Mock mode: returns canned mock results.
+Real mode: uses VectorSearch service with pgvector; falls back to mock on failure.
 """
+import logging
 import time
-from fastapi import APIRouter, Query, HTTPException
-from pydantic import BaseModel
 from typing import Optional
 
+from fastapi import APIRouter, Query, HTTPException
+from pydantic import BaseModel
+
+from core.mode import is_mock_mode
 from mock.store import MOCK_SEARCH_RESULTS, workspaces
 
 router = APIRouter(prefix="/search", tags=["Search"])
+logger = logging.getLogger("nexusai.search")
 
 
 class SearchRequest(BaseModel):
@@ -21,14 +28,56 @@ class SearchRequest(BaseModel):
 
 @router.post("")
 async def search(workspace_id: str = Query(...), request: SearchRequest = ...):
-    if workspace_id not in workspaces:
+    if workspace_id not in workspaces and is_mock_mode():
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
 
     start = time.perf_counter()
-    # Return mock results filtered to requested limit
+
+    if not is_mock_mode():
+        try:
+            from api.dependencies import get_vector_search_service
+            import uuid as _uuid
+
+            vs = get_vector_search_service()
+            resp = await vs.search(
+                query=request.query,
+                workspace_id=_uuid.UUID(workspace_id),
+                search_type=request.search_type,
+                limit=request.limit,
+            )
+            latency = (time.perf_counter() - start) * 1000
+            # Normalise result objects to dicts
+            results = []
+            for r in (resp.results or []):
+                if isinstance(r, dict):
+                    results.append(r)
+                else:
+                    results.append({
+                        "chunk_id": str(getattr(r, "chunk_id", "")),
+                        "document_id": str(getattr(r, "document_id", "")),
+                        "document_filename": getattr(r, "document_filename", ""),
+                        "content": getattr(r, "content", ""),
+                        "chunk_index": getattr(r, "chunk_index", 0),
+                        "token_count": getattr(r, "token_count", 0),
+                        "score": getattr(r, "score", 0.0),
+                        "search_type": getattr(r, "search_type", request.search_type),
+                        "rank": getattr(r, "rank", 1),
+                        "metadata": getattr(r, "metadata", {}),
+                    })
+            return {
+                "results": results,
+                "total_found": len(results),
+                "query": request.query,
+                "search_type": request.search_type,
+                "latency_ms": round(latency, 2),
+                "embedding_latency_ms": 0.0,
+            }
+        except Exception as exc:
+            logger.warning("search real-mode error, falling back to mock: %s", exc)
+
+    # Mock path
     results = MOCK_SEARCH_RESULTS[: request.limit]
     latency = (time.perf_counter() - start) * 1000
-
     return {
         "results": results,
         "total_found": len(results),
@@ -41,7 +90,7 @@ async def search(workspace_id: str = Query(...), request: SearchRequest = ...):
 
 @router.get("/stats")
 async def search_stats(workspace_id: str = Query(...)):
-    if workspace_id not in workspaces:
+    if workspace_id not in workspaces and is_mock_mode():
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
     return {
         "total_chunks": 240,

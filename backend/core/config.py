@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = Field(default="development", pattern="^(development|staging|production)$")
     DEBUG: bool = True
     API_PREFIX: str = "/api/v1"
+    APP_MODE: str = Field(default="mock")   # 'mock' | 'real'
+    USE_MOCK: bool = Field(default=True)
 
     # Server
     HOST: str = "0.0.0.0"
@@ -64,6 +66,16 @@ class Settings(BaseSettings):
         "text/markdown",
         "text/csv",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ]
+
+    # Repository Processing
+    REPO_MAX_FILE_SIZE: int = 1024 * 1024  # 1MB per file
+    REPO_CLONE_TIMEOUT: int = 300  # 5 minutes
+    REPO_ANALYSIS_BATCH_SIZE: int = 32
+    REPO_SUPPORTED_LANGUAGES: list[str] = [
+        "python", "javascript", "typescript", "go", "rust",
+        "java", "cpp", "csharp", "ruby", "php", "swift",
+        "kotlin", "scala",
     ]
 
     # AI Providers
