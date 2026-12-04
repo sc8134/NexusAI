@@ -1,17 +1,17 @@
 """
-Knowledge Graph tables — Phase 6.
+Knowledge Graph tables for Phase 6.
 
-Revision ID: 006
-Revises: 005
+Revision ID: 006_knowledge_graph
+Revises: 005_desktop_companion
 Create Date: 2026-12-04
 """
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 
-# revision identifiers, used by Alembic.
-revision = "006"
-down_revision = "005"
+# revision identifiers
+revision = '006_knowledge_graph'
+down_revision = '005_desktop_companion'
 branch_labels = None
 depends_on = None
 
