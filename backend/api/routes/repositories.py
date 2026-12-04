@@ -3,7 +3,12 @@ Repository API routes — filesystem-based, no DB required.
 
 Uses an in-memory store that is pre-seeded with one demo entry pointing at
 the NexusAI repo itself so the UI always has something to show.
+
+Response objects include the full field set expected by RepositoriesPage.tsx
+(status, repository_type, file_count, total_lines, updated_at, etc.) so the
+UI renders without TypeError.
 """
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
@@ -20,21 +25,70 @@ from services.repository_analyzer import (
 router = APIRouter()
 
 # ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+_NOW = "2025-01-01T00:00:00Z"
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _make_repo(
+    repo_id: str,
+    name: str,
+    path: str = "",
+    url: str = "",
+    description: str = "",
+    workspace_id: str = "",
+    repository_type: str = "local",
+    status: str = "pending",
+    created_at: str | None = None,
+) -> dict:
+    """Return a repository dict with all fields expected by the frontend."""
+    ts = created_at or _now_iso()
+    return {
+        "id": repo_id,
+        "name": name,
+        "path": path,
+        "local_path": path,
+        "url": url,
+        "source_url": url,
+        "description": description,
+        "workspace_id": workspace_id,
+        "repository_type": repository_type,
+        "default_branch": "main",
+        "commit_hash": None,
+        "status": status,
+        "error_message": None,
+        "metadata": {},
+        "language_stats": {},
+        "file_count": 0,
+        "total_lines": 0,
+        "analyzed": False,
+        "analysis": None,
+        "created_at": ts,
+        "updated_at": ts,
+        "indexed_at": None,
+    }
+
+
+# ---------------------------------------------------------------------------
 # In-memory store
 # ---------------------------------------------------------------------------
 
 repositories_store: dict[str, dict] = {
-    "demo-repo-1": {
-        "id": "demo-repo-1",
-        "name": "NexusAI",
-        "path": "c:/Users/sc813/OneDrive/Desktop/Projects/Nexus/nexus-ai",
-        "url": "https://github.com/sc8134/NexusAI",
-        "description": "NexusAI backend repository",
-        "workspace_id": "demo-workspace-1",
-        "analyzed": False,
-        "analysis": None,
-        "created_at": "2025-01-01T00:00:00Z",
-    }
+    "demo-repo-1": _make_repo(
+        repo_id="demo-repo-1",
+        name="NexusAI",
+        path="c:/Users/sc813/OneDrive/Desktop/Projects/Nexus/nexus-ai",
+        url="https://github.com/sc8134/NexusAI",
+        description="NexusAI backend repository",
+        workspace_id="demo-workspace-1",
+        repository_type="github",
+        created_at=_NOW,
+    )
 }
 
 
@@ -51,19 +105,36 @@ def _not_found() -> HTTPException:
 async def create_repository(data: dict):
     """Register a local path or URL."""
     repo_id = str(uuid4())
-    from datetime import datetime, timezone
+    repo = _make_repo(
+        repo_id=repo_id,
+        name=data.get("name", "Unnamed"),
+        path=data.get("path", data.get("local_path", "")),
+        url=data.get("url", data.get("source_url", "")),
+        description=data.get("description", ""),
+        workspace_id=data.get("workspace_id", ""),
+        repository_type=data.get("repository_type", "local"),
+    )
+    repositories_store[repo_id] = repo
+    return repo
 
-    repo = {
-        "id": repo_id,
-        "name": data.get("name", "Unnamed"),
-        "path": data.get("path", data.get("local_path", "")),
-        "url": data.get("url", data.get("source_url", "")),
-        "description": data.get("description", ""),
-        "workspace_id": data.get("workspace_id", ""),
-        "analyzed": False,
-        "analysis": None,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
+
+@router.post("/clone", status_code=201)
+async def clone_repository(data: dict):
+    """Accept a clone request and create a repository entry with status 'cloning'."""
+    repo_id = str(uuid4())
+    source_url: str = data.get("source_url", data.get("url", ""))
+    repo_name = source_url.rstrip("/").split("/")[-1].replace(".git", "") or "cloned-repo"
+    repo = _make_repo(
+        repo_id=repo_id,
+        name=repo_name,
+        path="",
+        url=source_url,
+        description=f"Cloned from {source_url}",
+        workspace_id=data.get("workspace_id", ""),
+        repository_type="github",
+        status="cloning",
+    )
+    repo["default_branch"] = data.get("branch", "main")
     repositories_store[repo_id] = repo
     return repo
 
@@ -100,6 +171,11 @@ async def analyze_repo(repo_id: str):
     result = analyze_repository(repo["path"], repo.get("workspace_id"))
     repositories_store[repo_id]["analysis"] = result
     repositories_store[repo_id]["analyzed"] = True
+    repositories_store[repo_id]["status"] = "indexed"
+    repositories_store[repo_id]["file_count"] = result.get("file_count", 0)
+    repositories_store[repo_id]["total_lines"] = result.get("line_count", 0)
+    repositories_store[repo_id]["language_stats"] = result.get("languages", {})
+    repositories_store[repo_id]["updated_at"] = _now_iso()
     return result
 
 
