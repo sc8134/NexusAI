@@ -25,6 +25,9 @@ from models.workspace import Workspace, WorkspaceMember, WorkspaceRole
 from models.document import Document, DocumentStatus, DocumentType
 from models.chunk import Chunk
 from models.conversation import Conversation, Message
+from models.repository import Repository
+from models.desktop import DesktopClient, WatchedFolder, SyncItem, WatchEvent
+from models.knowledge_graph import Entity, Relationship, EntityDocument
 
 # this is the Alembic Config object
 config = context.config

@@ -6,6 +6,9 @@ export { LoadingSpinner, LoadingOverlay } from './LoadingSpinner'
 export { Separator } from './Separator'
 export { Avatar } from './Avatar'
 export { ErrorBoundary } from './ErrorBoundary'
+export { Badge } from './Badge'
+export { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from './Select'
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from './Tooltip'
 export {
   DropdownMenu,
   DropdownMenuTrigger,

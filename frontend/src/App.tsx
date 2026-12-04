@@ -10,6 +10,7 @@ import { DesktopPage } from './pages/DesktopPage'
 import { DesktopDetailPage } from './pages/DesktopDetailPage'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { KnowledgeGraphPage } from './pages/KnowledgeGraphPage'
 import { useAuth } from './hooks/useAuth'
 import { ErrorBoundary } from './components/ui/ErrorBoundary'
 
@@ -43,6 +44,7 @@ function App() {
         <Route element={<PrivateRoute />}>
           <Route path="/dashboard" element={<ErrorBoundary><DashboardPage /></ErrorBoundary>} />
           <Route path="/workspace/:workspaceId" element={<ErrorBoundary><WorkspacePage /></ErrorBoundary>} />
+          <Route path="/workspace/:workspaceId/knowledge-graph" element={<ErrorBoundary><KnowledgeGraphPage /></ErrorBoundary>} />
           <Route path="/repositories" element={<ErrorBoundary><RepositoriesPage /></ErrorBoundary>} />
           <Route path="/repositories/:repositoryId" element={<ErrorBoundary><RepositoryDetailPage /></ErrorBoundary>} />
           <Route path="/desktop" element={<ErrorBoundary><DesktopPage /></ErrorBoundary>} />

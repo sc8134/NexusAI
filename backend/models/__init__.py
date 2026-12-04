@@ -30,6 +30,13 @@ from models.desktop import (
     SyncStatus,
     WatchEventType,
 )
+from models.knowledge_graph import (
+    Entity,
+    Relationship,
+    EntityDocument,
+    EntityType,
+    RelationshipType,
+)
 
 __all__ = [
     "User",
@@ -58,4 +65,9 @@ __all__ = [
     "DesktopClientStatus",
     "SyncStatus",
     "WatchEventType",
+    "Entity",
+    "Relationship",
+    "EntityDocument",
+    "EntityType",
+    "RelationshipType",
 ]

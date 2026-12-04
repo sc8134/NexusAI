@@ -1,16 +1,16 @@
 """
 Document routes — dual mode.
 
-Mock mode: in-memory mock store.
-Real mode: SQLAlchemy async queries against the documents table,
-           with graceful fallback to mock on DB error.
+Mock mode: in-memory mock store (instant "indexed" for dev UX).
+Real mode: saves file to disk, triggers background processing pipeline
+           (parse → chunk → embed → store), falls back to mock on error.
 """
 import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Optional
 
-from fastapi import APIRouter, status, HTTPException, UploadFile, File, Form, Query
+from fastapi import APIRouter, BackgroundTasks, status, HTTPException, UploadFile, File, Form, Query
 
 from core.mode import is_mock_mode
 from mock.store import documents, workspaces
@@ -78,6 +78,7 @@ def _doc_to_dict(d) -> dict:
 
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload_document(
+    background_tasks: BackgroundTasks,
     workspace_id: str = Form(...),
     file: UploadFile = File(...),
 ):
@@ -118,7 +119,10 @@ async def upload_document(
                 db.add(doc)
                 await db.commit()
 
-            return {"id": doc_id, "filename": file.filename, "status": "pending", "message": "Document queued for processing."}
+            # Kick off background processing pipeline (parse → chunk → embed → store)
+            background_tasks.add_task(_process_document_background, doc_id, workspace_id)
+
+            return {"id": doc_id, "filename": file.filename, "status": "pending", "message": "Document uploaded — processing started."}
         except Exception as exc:
             logger.warning("upload_document real-mode error, using mock: %s", exc)
 
@@ -257,3 +261,94 @@ async def delete_document(document_id: str):
     del documents[document_id]
     if ws_id in workspaces:
         workspaces[ws_id]["document_count"] = len(_docs_for_workspace(ws_id))
+
+
+@router.post("/{document_id}/process")
+async def trigger_processing(document_id: str, background_tasks: BackgroundTasks):
+    """Manually trigger processing for a pending/failed document (real mode only)."""
+    if is_mock_mode():
+        doc = documents.get(document_id)
+        if not doc:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Document not found"})
+        doc["status"] = "indexed"
+        return {"id": document_id, "status": "indexed", "message": "Mock: processing triggered."}
+
+    try:
+        from core.database import get_db_context
+        from models.document import Document
+        from sqlalchemy import select
+        import uuid as _uuid
+
+        async with get_db_context() as db:
+            result = await db.execute(select(Document).where(Document.id == _uuid.UUID(document_id)))
+            doc = result.scalar_one_or_none()
+        if not doc:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Document not found"})
+        workspace_id = str(doc.workspace_id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("trigger_processing lookup error: %s", exc)
+        raise HTTPException(status_code=500, detail="Failed to look up document")
+
+    background_tasks.add_task(_process_document_background, document_id, workspace_id)
+    return {"id": document_id, "status": "processing", "message": "Processing started in background."}
+
+
+# ---------------------------------------------------------------------------
+# Background processing helpers
+# ---------------------------------------------------------------------------
+
+async def _process_document_background(document_id: str, workspace_id: str) -> None:
+    """
+    Run the full document pipeline in the background.
+
+    parse → chunk → embed → store
+    Falls back gracefully when Ollama is offline — marks the document as
+    'failed' with a clear error message rather than silently dropping it.
+    """
+    import uuid as _uuid
+    from core.database import get_db_context
+    from models.document import Document, DocumentStatus
+    from sqlalchemy import update
+
+    doc_uuid = _uuid.UUID(document_id)
+    ws_uuid = _uuid.UUID(workspace_id)
+
+    # Mark as processing
+    try:
+        async with get_db_context() as db:
+            await db.execute(
+                update(Document).where(Document.id == doc_uuid).values(status=DocumentStatus.PROCESSING)
+            )
+            await db.commit()
+    except Exception as exc:
+        logger.warning("_process_document_background status update error: %s", exc)
+        return
+
+    try:
+        from services.document_processor import get_document_processor
+        processor = get_document_processor()
+        result = await processor.process_document(doc_uuid, ws_uuid)
+        if result.success:
+            logger.info(
+                "document_processed_ok",
+                document_id=document_id,
+                chunks=result.chunk_count,
+                ms=round(result.processing_time_ms),
+            )
+        else:
+            logger.warning("document_processing_failed", document_id=document_id, error=result.error)
+    except Exception as exc:
+        logger.warning("_process_document_background pipeline error: %s", exc)
+        try:
+            async with get_db_context() as db:
+                await db.execute(
+                    update(Document).where(Document.id == doc_uuid).values(
+                        status=DocumentStatus.FAILED,
+                        error_message=str(exc),
+                    )
+                )
+                await db.commit()
+        except Exception:
+            pass

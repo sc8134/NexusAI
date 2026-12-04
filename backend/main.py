@@ -127,14 +127,16 @@ def create_app() -> FastAPI:
     from api.routes.chat import router as chat_router
     from api.routes.repositories import router as repositories_router
     from api.routes.desktop import router as desktop_router
+    from api.routes.knowledge_graph import router as knowledge_graph_router
 
-    app.include_router(auth_router,         prefix=API_PREFIX)
-    app.include_router(workspaces_router,   prefix=API_PREFIX)
-    app.include_router(documents_router,    prefix=API_PREFIX)
-    app.include_router(search_router,       prefix=API_PREFIX)
-    app.include_router(chat_router,         prefix=API_PREFIX)
-    app.include_router(repositories_router, prefix=API_PREFIX + "/repositories", tags=["Repositories"])
-    app.include_router(desktop_router,      prefix=API_PREFIX)
+    app.include_router(auth_router,           prefix=API_PREFIX)
+    app.include_router(workspaces_router,     prefix=API_PREFIX)
+    app.include_router(documents_router,      prefix=API_PREFIX)
+    app.include_router(search_router,         prefix=API_PREFIX)
+    app.include_router(chat_router,           prefix=API_PREFIX)
+    app.include_router(repositories_router,   prefix=API_PREFIX + "/repositories",    tags=["Repositories"])
+    app.include_router(desktop_router,        prefix=API_PREFIX)
+    app.include_router(knowledge_graph_router, prefix=API_PREFIX)
 
     @app.get(API_PREFIX + "/health", tags=["Health"])
     async def health():

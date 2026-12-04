@@ -86,6 +86,7 @@ export const documentApi = {
   },
   get: (id: string) => api.get(`/documents/${id}`),
   getStatus: (id: string) => api.get(`/documents/${id}/status`),
+  process: (id: string) => api.post(`/documents/${id}/process`),
   delete: (id: string) => api.delete(`/documents/${id}`),
 }
 
@@ -258,6 +259,14 @@ export const systemApi = {
   health: () => api.get('/health'),
   stats: () => api.get('/stats'),
   chatHealth: () => api.get('/chat/health'),
+}
+
+export const knowledgeGraphApi = {
+  build: (workspaceId: string) => api.post(`/knowledge-graph/${workspaceId}/build`),
+  getGraph: (workspaceId: string, limit = 100) => api.get(`/knowledge-graph/${workspaceId}/graph`, { params: { limit } }),
+  getEntities: (workspaceId: string, entityType?: string, limit = 50) =>
+    api.get(`/knowledge-graph/${workspaceId}/entities`, { params: { entity_type: entityType, limit } }),
+  clear: (workspaceId: string) => api.delete(`/knowledge-graph/${workspaceId}`),
 }
 
 export default api

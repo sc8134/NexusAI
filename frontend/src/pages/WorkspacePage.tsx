@@ -11,7 +11,7 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/Tabs'
 import { ChatPanel } from '../components/chat/ChatPanel'
 import { SearchTab } from '../components/chat/SearchTab'
-import { Plus, Upload, FileText, Search, MoreVertical, Trash2, Download, Eye, Settings, MessageSquare } from 'lucide-react'
+import { Plus, Upload, FileText, Search, MoreVertical, Trash2, Download, Eye, Settings, MessageSquare, Network } from 'lucide-react'
 import { formatDistanceToNow, format } from 'date-fns'
 
 interface Workspace {
@@ -211,9 +211,9 @@ export function WorkspacePage() {
         <StatCard title="Created" value={ws?.created_at ? formatDistanceToNow(new Date(ws.created_at), { addSuffix: true }) : '—'} icon={Settings} />
       </div>
 
-      {/* Tabs for Documents, Search, Chat */}
+      {/* Tabs for Documents, Search, Chat, Knowledge Graph */}
       <Tabs defaultValue="documents" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="documents">
             <FileText className="h-4 w-4 mr-2" />
             Documents
@@ -225,6 +225,10 @@ export function WorkspacePage() {
           <TabsTrigger value="chat">
             <MessageSquare className="h-4 w-4 mr-2" />
             Chat
+          </TabsTrigger>
+          <TabsTrigger value="knowledge-graph">
+            <Network className="h-4 w-4 mr-2" />
+            Knowledge Graph
           </TabsTrigger>
         </TabsList>
 
@@ -268,6 +272,18 @@ export function WorkspacePage() {
 
         <TabsContent value="chat">
           <ChatPanel workspaceId={workspaceId!} />
+        </TabsContent>
+
+        <TabsContent value="knowledge-graph">
+          <div className="flex justify-center p-8">
+            <button
+              onClick={() => navigate(`/workspace/${workspaceId}/knowledge-graph`)}
+              className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+            >
+              <Network className="h-5 w-5" />
+              Open Knowledge Graph
+            </button>
+          </div>
         </TabsContent>
       </Tabs>
 

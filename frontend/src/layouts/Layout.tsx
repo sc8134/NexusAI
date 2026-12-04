@@ -1,5 +1,5 @@
-import { Outlet, NavLink } from 'react-router-dom'
-import { Menu, Home, FolderOpen, Settings, Brain, Database, GitBranch, Monitor, Cpu } from 'lucide-react'
+import { Outlet, NavLink, useLocation } from 'react-router-dom'
+import { Menu, Home, Settings, GitBranch, Monitor, Network, Brain } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { systemApi } from '../services/api'
