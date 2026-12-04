@@ -143,6 +143,43 @@ documents: dict[str, dict] = {
     },
 }
 
+# ── Repositories ─────────────────────────────────────────────────────────────
+repositories: dict[str, dict] = {
+    "repo-1": {
+        "id": "repo-1",
+        "name": "NexusAI",
+        "path": "c:/Users/sc813/OneDrive/Desktop/Projects/Nexus/nexus-ai",
+        "url": "https://github.com/sc8134/NexusAI",
+        "description": "NexusAI backend repository",
+        "workspace_id": "ws-2",
+        "analyzed": False,
+        "analysis": None,
+        "created_at": _now,
+    },
+    "repo-2": {
+        "id": "repo-2",
+        "name": "sample-python-project",
+        "path": "/tmp/sample-python-project",
+        "url": "https://github.com/example/sample-python-project",
+        "description": "A sample Python project for demo purposes",
+        "workspace_id": "ws-1",
+        "analyzed": False,
+        "analysis": None,
+        "created_at": _now,
+    },
+    "repo-3": {
+        "id": "repo-3",
+        "name": "frontend-app",
+        "path": "c:/Users/sc813/OneDrive/Desktop/Projects/Nexus/nexus-ai/frontend",
+        "url": "",
+        "description": "NexusAI React frontend",
+        "workspace_id": "ws-2",
+        "analyzed": False,
+        "analysis": None,
+        "created_at": _now,
+    },
+}
+
 # ── Search results ────────────────────────────────────────────────────────────
 # ── Conversations (Phase 3 chat) ──────────────────────────────────────────────
 conversations: dict[str, dict] = {}
