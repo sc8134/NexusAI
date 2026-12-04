@@ -242,3 +242,46 @@ async def list_members(workspace_id: str):
     if workspace_id not in workspaces and is_mock_mode():
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
     return [{"id": "dev-user", "email": "dev@nexusai.local", "full_name": "Dev User", "role": "owner"}]
+
+
+@router.get("/{workspace_id}/stats")
+async def workspace_stats(workspace_id: str):
+    """Return document count, chunk count, and storage size for a workspace."""
+    if not is_mock_mode():
+        try:
+            from core.database import get_db_context
+            from models.document import Document
+            from models.chunk import Chunk
+            from sqlalchemy import select, func
+            import uuid as _uuid
+
+            async with get_db_context() as db:
+                ws_uuid = _uuid.UUID(workspace_id)
+                doc_count = (await db.execute(
+                    select(func.count(Document.id)).where(Document.workspace_id == ws_uuid)
+                )).scalar() or 0
+                chunk_count = (await db.execute(
+                    select(func.count(Chunk.id)).where(Chunk.workspace_id == ws_uuid)
+                )).scalar() or 0
+                total_size = (await db.execute(
+                    select(func.sum(Document.file_size)).where(Document.workspace_id == ws_uuid)
+                )).scalar() or 0
+
+            return {
+                "workspace_id": workspace_id,
+                "document_count": doc_count,
+                "chunk_count": chunk_count,
+                "total_size_bytes": total_size,
+            }
+        except Exception as exc:
+            logger.warning("workspace_stats real-mode error, using mock: %s", exc)
+
+    # Mock stats
+    from mock.store import documents as mock_docs
+    ws_docs = [d for d in mock_docs.values() if d.get("workspace_id") == workspace_id]
+    return {
+        "workspace_id": workspace_id,
+        "document_count": len(ws_docs),
+        "chunk_count": sum(d.get("chunk_count", 0) for d in ws_docs),
+        "total_size_bytes": sum(d.get("file_size", 0) for d in ws_docs),
+    }

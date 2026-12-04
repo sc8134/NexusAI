@@ -1,6 +1,8 @@
 import { Outlet, NavLink } from 'react-router-dom'
 import { Menu, Home, FolderOpen, Settings, Brain, Database, GitBranch, Monitor, Cpu } from 'lucide-react'
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { systemApi } from '../services/api'
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
@@ -11,6 +13,19 @@ const navigation = [
 
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+
+  const { data: healthData } = useQuery({
+    queryKey: ['system-health'],
+    queryFn: () => systemApi.health(),
+    retry: false,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  })
+
+  const health = healthData?.data
+  const isReal = health?.mode === 'real'
+  const dbOk = health?.services?.database === 'connected'
+  const ollamaOk = health?.services?.ollama === 'healthy'
 
   return (
     <div className="min-h-screen bg-background">
@@ -61,11 +76,21 @@ export function Layout() {
           </nav>
 
           {/* Dev mode badge */}
-          <div className="border-t p-4">
+          <div className="border-t p-4 space-y-2">
             <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2">
-              <div className="h-2 w-2 rounded-full bg-green-500" />
-              <span className="text-xs text-muted-foreground">Development mode</span>
+              <div className={`h-2 w-2 rounded-full ${isReal ? 'bg-green-500' : 'bg-yellow-400'}`} />
+              <span className="text-xs text-muted-foreground">
+                {isReal ? 'Real mode' : 'Mock mode'}
+              </span>
             </div>
+            {isReal && (
+              <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2">
+                <div className={`h-2 w-2 rounded-full ${dbOk ? 'bg-green-500' : 'bg-red-500'}`} />
+                <span className="text-xs text-muted-foreground">DB: {dbOk ? 'connected' : 'offline'}</span>
+                <div className={`h-2 w-2 rounded-full ml-2 ${ollamaOk ? 'bg-green-500' : 'bg-orange-400'}`} />
+                <span className="text-xs text-muted-foreground">Ollama: {ollamaOk ? 'ok' : 'off'}</span>
+              </div>
+            )}
           </div>
         </div>
       </aside>

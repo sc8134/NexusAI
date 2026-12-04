@@ -218,7 +218,7 @@ export function DesktopDetailPage() {
     onError: (error: any) => {
       toast.error(error.response?.data?.error?.message || 'Failed to start sync')
     },
-  })
+  });
 
   // Delete folder mutation
   const deleteFolderMutation = useMutation({
@@ -230,7 +230,7 @@ export function DesktopDetailPage() {
     onError: (error: any) => {
       toast.error(error.response?.data?.error?.message || 'Failed to delete folder')
     },
-  )
+  });
 
   // Delete sync item mutation
   const deleteSyncItemMutation = useMutation({
@@ -243,7 +243,7 @@ export function DesktopDetailPage() {
     onError: (error: any) => {
       toast.error(error.response?.data?.error?.message || 'Failed to delete sync item')
     },
-  )
+  });
 
   // Sync progress polling
   if (syncProgressData?.data) {
@@ -286,26 +286,6 @@ export function DesktopDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['syncItems', clientId] })
       queryClient.invalidateQueries({ queryKey: ['syncStats', clientId] })
       toast.success('Sync completed')
-    }
-  }
-
-  const handleScan = (folderId: string) => {
-    scanMutation.mutate(folderId)
-  }
-
-  const handleSync = () => {
-    syncMutation.mutate()
-  }
-
-  const handleDeleteFolder = (id: string, name: string) => {
-    if (window.confirm(`Remove watched folder "${name}"?`)) {
-      deleteFolderMutation.mutate(id)
-    }
-  }
-
-  const handleDeleteSyncItem = (id: string) => {
-    if (window.confirm('Remove this sync item?')) {
-      deleteSyncItemMutation.mutate(id)
     }
   }
 
@@ -419,7 +399,7 @@ export function DesktopDetailPage() {
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setScanDialogOpen(false)}>Cancel</Button>
                 <Button onClick={() => {
-                  folders.forEach(f => scanMutation.mutate(f.id))
+                  folders.forEach((f: { id: string }) => scanMutation.mutate(f.id))
                   setScanDialogOpen(false)
                 }} disabled={scanMutation.isPending} loading={scanMutation.isPending}>
                   Scan All
@@ -642,7 +622,7 @@ export function DesktopDetailPage() {
               ) : (
                 <div className="space-y-2 max-h-[600px] overflow-y-auto">
                   {events
-                    .filter(e => !eventFilterType || e.event_type === eventFilterType)
+                    .filter((e: { event_type: string }) => !eventFilterType || e.event_type === eventFilterType)
                     .map((event: WatchEvent) => (
                       <EventRow key={event.id} event={event} />
                     ))}
@@ -705,14 +685,12 @@ export function DesktopDetailPage() {
                       </div>
                     </div>
                   </div>
-                </div>
-              </CardContent>
+                </CardContent>
               </Card>
             </div>
           )}
-          </TabsContent>
-        </Tabs>
-      </div>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

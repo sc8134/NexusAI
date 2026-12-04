@@ -89,22 +89,33 @@ async def upload_document(
     if not is_mock_mode():
         try:
             from core.database import get_db_context
-            from models.document import Document
+            from models.document import Document, DocumentStatus, DocumentType
+            from services.file_storage import save_upload
             import uuid as _uuid
 
+            ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else "unknown"
+            doc_id = str(_uuid.uuid4())
+            storage_path, file_hash = save_upload(content, workspace_id, doc_id, file.filename)
+
             async with get_db_context() as db:
-                ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else "unknown"
+                try:
+                    doc_type = DocumentType(ext)
+                except ValueError:
+                    doc_type = DocumentType.UNKNOWN
+
                 doc = Document(
+                    id=_uuid.UUID(doc_id),
                     workspace_id=_uuid.UUID(workspace_id),
                     filename=file.filename,
                     original_filename=file.filename,
-                    file_type=ext,
+                    file_type=doc_type,
                     mime_type=file.content_type or "application/octet-stream",
                     file_size=len(content),
+                    file_hash=file_hash,
+                    storage_path=storage_path,
+                    status=DocumentStatus.PENDING,
                 )
                 db.add(doc)
-                await db.flush()
-                doc_id = str(doc.id)
                 await db.commit()
 
             return {"id": doc_id, "filename": file.filename, "status": "pending", "message": "Document queued for processing."}
@@ -219,6 +230,7 @@ async def delete_document(document_id: str):
         try:
             from core.database import get_db_context
             from models.document import Document
+            from services.file_storage import delete_file
             from sqlalchemy import select
             import uuid as _uuid
 
@@ -228,6 +240,8 @@ async def delete_document(document_id: str):
                 )
                 doc = result.scalar_one_or_none()
                 if doc:
+                    if doc.storage_path:
+                        delete_file(doc.storage_path)
                     await db.delete(doc)
                     await db.commit()
                     return

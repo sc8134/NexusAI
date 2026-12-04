@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { workspaceApi } from '../services/api'
+import { workspaceApi, systemApi } from '../services/api'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../components/ui/Card'
 import { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/Dialog'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
-import { Plus, FolderOpen, Search, Settings, MoreVertical, Trash2, Edit2 } from 'lucide-react'
+import { Plus, FolderOpen, Search, Settings, MoreVertical, Trash2, Edit2, Brain, Database, GitBranch, MessageSquare } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 
 interface Workspace {
@@ -31,10 +31,16 @@ export function DashboardPage() {
   const [newWorkspaceName, setNewWorkspaceName] = useState('')
   const [newWorkspaceDescription, setNewWorkspaceDescription] = useState('')
 
-  // Fetch workspaces
   const { data: workspacesData, isLoading, error } = useQuery({
     queryKey: ['workspaces'],
     queryFn: () => workspaceApi.list(),
+  })
+
+  const { data: statsData } = useQuery({
+    queryKey: ['system-stats'],
+    queryFn: () => systemApi.stats(),
+    retry: false,
+    staleTime: 30_000,
   })
 
   // Create workspace mutation
@@ -96,9 +102,33 @@ export function DashboardPage() {
   }
 
   const workspaces = workspacesData?.data?.workspaces || workspacesData?.data?.items || []
+  const stats = statsData?.data
 
   return (
     <div className="space-y-6">
+      {/* Stats bar */}
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { label: 'Workspaces', value: stats.workspaces, icon: FolderOpen, href: '/dashboard' },
+            { label: 'Documents', value: stats.documents, icon: Database, href: null },
+            { label: 'Repositories', value: stats.repositories, icon: GitBranch, href: '/repositories' },
+            { label: 'Conversations', value: stats.conversations, icon: MessageSquare, href: null },
+          ].map(({ label, value, icon: Icon, href }) => (
+            <div
+              key={label}
+              className={`rounded-lg border p-4 flex items-center gap-3 ${href ? 'cursor-pointer hover:bg-accent/50 transition-colors' : ''}`}
+              onClick={() => href && navigate(href)}
+            >
+              <Icon className="h-5 w-5 text-primary flex-shrink-0" />
+              <div>
+                <div className="text-2xl font-bold leading-none">{value ?? 0}</div>
+                <div className="text-xs text-muted-foreground mt-1">{label}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

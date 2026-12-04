@@ -80,7 +80,7 @@ export function DesktopPage() {
   }
 
   const clients = clientsData?.data?.clients || []
-  const filteredClients = clients.filter(client => {
+  const filteredClients = clients.filter((client: { name: string; platform: string; status: string }) => {
     const matchesSearch = client.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       client.platform.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesStatus = !filterStatus || client.status === filterStatus

@@ -77,6 +77,39 @@ def _get_or_create_conversation(cid: Optional[str], workspace_id: str) -> str:
 async def create_conversation(data: ConversationCreate):
     now = _now()
     cid = f"conv-{uuid4().hex[:8]}"
+
+    if not is_mock_mode():
+        try:
+            from core.database import get_db_context
+            from models.conversation import Conversation
+            import uuid as _uuid
+
+            async with get_db_context() as db:
+                conv_obj = Conversation(
+                    workspace_id=_uuid.UUID(data.workspace_id),
+                    user_id=_uuid.UUID("00000000-0000-0000-0000-000000000001"),  # dev user
+                    title=data.title,
+                )
+                db.add(conv_obj)
+                await db.commit()
+                await db.refresh(conv_obj)
+            cid = str(conv_obj.id)
+            conv = {
+                "id": cid,
+                "workspace_id": str(conv_obj.workspace_id),
+                "user_id": str(conv_obj.user_id),
+                "title": conv_obj.title,
+                "metadata": {},
+                "created_at": conv_obj.created_at.isoformat(),
+                "updated_at": conv_obj.updated_at.isoformat(),
+                "message_count": 0,
+            }
+            conversations[cid] = conv
+            messages[cid] = []
+            return conv
+        except Exception as exc:
+            logger.warning("create_conversation real-mode error, using mock: %s", exc)
+
     conv = {
         "id": cid,
         "workspace_id": data.workspace_id,

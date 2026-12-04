@@ -125,12 +125,16 @@ def create_app() -> FastAPI:
     from api.routes.documents import router as documents_router
     from api.routes.search import router as search_router
     from api.routes.chat import router as chat_router
+    from api.routes.repositories import router as repositories_router
+    from api.routes.desktop import router as desktop_router
 
-    app.include_router(auth_router,       prefix=API_PREFIX)
-    app.include_router(workspaces_router, prefix=API_PREFIX)
-    app.include_router(documents_router,  prefix=API_PREFIX)
-    app.include_router(search_router,     prefix=API_PREFIX)
-    app.include_router(chat_router,       prefix=API_PREFIX)
+    app.include_router(auth_router,         prefix=API_PREFIX)
+    app.include_router(workspaces_router,   prefix=API_PREFIX)
+    app.include_router(documents_router,    prefix=API_PREFIX)
+    app.include_router(search_router,       prefix=API_PREFIX)
+    app.include_router(chat_router,         prefix=API_PREFIX)
+    app.include_router(repositories_router, prefix=API_PREFIX + "/repositories", tags=["Repositories"])
+    app.include_router(desktop_router,      prefix=API_PREFIX)
 
     @app.get(API_PREFIX + "/health", tags=["Health"])
     async def health():
@@ -140,6 +144,48 @@ def create_app() -> FastAPI:
             "mode": mode,
             "version": "0.1.0",
             "services": _service_status,
+        }
+
+    @app.get(API_PREFIX + "/stats", tags=["Health"])
+    async def global_stats():
+        """Return aggregate counts across the whole application."""
+        if not is_mock_mode():
+            try:
+                from core.database import get_db_context
+                from models.workspace import Workspace
+                from models.document import Document
+                from models.chunk import Chunk
+                from models.conversation import Conversation
+                from models.repository import Repository
+                from sqlalchemy import select, func
+
+                async with get_db_context() as db:
+                    ws_count = (await db.execute(select(func.count(Workspace.id)))).scalar() or 0
+                    doc_count = (await db.execute(select(func.count(Document.id)))).scalar() or 0
+                    chunk_count = (await db.execute(select(func.count(Chunk.id)))).scalar() or 0
+                    conv_count = (await db.execute(select(func.count(Conversation.id)))).scalar() or 0
+                    repo_count = (await db.execute(select(func.count(Repository.id)))).scalar() or 0
+
+                return {
+                    "workspaces": ws_count,
+                    "documents": doc_count,
+                    "chunks": chunk_count,
+                    "conversations": conv_count,
+                    "repositories": repo_count,
+                    "mode": "real",
+                }
+            except Exception as exc:
+                logger.warning("global_stats real-mode error: %s", exc)
+
+        # Mock stats
+        from mock.store import workspaces as mock_ws, documents as mock_docs, conversations as mock_convs, repositories as mock_repos
+        return {
+            "workspaces": len(mock_ws),
+            "documents": len(mock_docs),
+            "chunks": sum(d.get("chunk_count", 0) for d in mock_docs.values()),
+            "conversations": len(mock_convs),
+            "repositories": len(mock_repos),
+            "mode": "mock",
         }
 
     @app.get("/", tags=["Root"])

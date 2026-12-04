@@ -252,9 +252,12 @@ export const desktopApi = {
     api.post(`/desktop/clients/${clientId}/events`, data),
   listEvents: (clientId: string, params?: { watched_folder_id?: string; limit?: number }) => 
     api.get(`/desktop/clients/${clientId}/events`, { params }),
+}
 
-  // Folders (client-specific)
-  getClient: (id: string) => api.get(`/desktop/clients/${id}`),
+export const systemApi = {
+  health: () => api.get('/health'),
+  stats: () => api.get('/stats'),
+  chatHealth: () => api.get('/chat/health'),
 }
 
 export default api

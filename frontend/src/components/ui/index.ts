@@ -5,6 +5,7 @@ export { Card, CardHeader, CardFooter, CardTitle, CardDescription, CardContent }
 export { LoadingSpinner, LoadingOverlay } from './LoadingSpinner'
 export { Separator } from './Separator'
 export { Avatar } from './Avatar'
+export { ErrorBoundary } from './ErrorBoundary'
 export {
   DropdownMenu,
   DropdownMenuTrigger,

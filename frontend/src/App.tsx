@@ -11,6 +11,7 @@ import { DesktopDetailPage } from './pages/DesktopDetailPage'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { useAuth } from './hooks/useAuth'
+import { ErrorBoundary } from './components/ui/ErrorBoundary'
 
 const IS_DEV_MODE = import.meta.env.VITE_DEV_MODE === 'true'
 
@@ -32,25 +33,27 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 
 function App() {
   return (
-    <Routes>
-      {/* Public auth routes */}
-      <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
-      <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
+    <ErrorBoundary>
+      <Routes>
+        {/* Public auth routes */}
+        <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
+        <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
 
-      {/* Protected app routes — PrivateRoute renders Layout which uses Outlet */}
-      <Route element={<PrivateRoute />}>
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/workspace/:workspaceId" element={<WorkspacePage />} />
-        <Route path="/repositories" element={<RepositoriesPage />} />
-        <Route path="/repositories/:repositoryId" element={<RepositoryDetailPage />} />
-        <Route path="/desktop" element={<DesktopPage />} />
-        <Route path="/desktop/:clientId" element={<DesktopDetailPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-      </Route>
+        {/* Protected app routes — PrivateRoute renders Layout which uses Outlet */}
+        <Route element={<PrivateRoute />}>
+          <Route path="/dashboard" element={<ErrorBoundary><DashboardPage /></ErrorBoundary>} />
+          <Route path="/workspace/:workspaceId" element={<ErrorBoundary><WorkspacePage /></ErrorBoundary>} />
+          <Route path="/repositories" element={<ErrorBoundary><RepositoriesPage /></ErrorBoundary>} />
+          <Route path="/repositories/:repositoryId" element={<ErrorBoundary><RepositoryDetailPage /></ErrorBoundary>} />
+          <Route path="/desktop" element={<ErrorBoundary><DesktopPage /></ErrorBoundary>} />
+          <Route path="/desktop/:clientId" element={<ErrorBoundary><DesktopDetailPage /></ErrorBoundary>} />
+          <Route path="/settings" element={<ErrorBoundary><SettingsPage /></ErrorBoundary>} />
+        </Route>
 
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
-    </Routes>
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      </Routes>
+    </ErrorBoundary>
   )
 }
 
