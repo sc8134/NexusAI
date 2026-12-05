@@ -157,16 +157,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            python3.11 python3.11-venv python3.11-dev \
+            python3 python3-venv python3-dev \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev patchelf \
             imagemagick \
-            appimagetool
+            wget
+      
+      - name: Install appimagetool
+        run: |
+          wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage -O /usr/local/bin/appimagetool
+          chmod +x /usr/local/bin/appimagetool
       
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.x'
       
       - name: Install dependencies
         run: |

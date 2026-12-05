@@ -56,11 +56,9 @@ linux = [
     "python-xlib>=0.33",
 ]
 
-[project.entry-points]
-console_scripts = [
-    "nexus-desktop = nexus_desktop.cli:main",
-    "nexus-agent = nexus_desktop.agent:run_agent",
-]
+[project.entry-points.console_scripts]
+nexus-desktop = "nexus_desktop.cli:main"
+nexus-agent = "nexus_desktop.agent:run_agent"
 
 [project.urls]
 Homepage = "https://github.com/sc8134/nexus-ai"
