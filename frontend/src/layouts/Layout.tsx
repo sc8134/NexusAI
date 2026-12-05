@@ -7,6 +7,7 @@ import { systemApi } from '../services/api'
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
   { name: 'Repositories', href: '/repositories', icon: GitBranch },
+  { name: 'Knowledge Graph', href: '/knowledge-graph', icon: Network },
   { name: 'Desktop', href: '/desktop', icon: Monitor },
   { name: 'Settings', href: '/settings', icon: Settings },
 ]

@@ -44,9 +44,9 @@ function App() {
         <Route element={<PrivateRoute />}>
           <Route path="/dashboard" element={<ErrorBoundary><DashboardPage /></ErrorBoundary>} />
           <Route path="/workspace/:workspaceId" element={<ErrorBoundary><WorkspacePage /></ErrorBoundary>} />
-          <Route path="/workspace/:workspaceId/knowledge-graph" element={<ErrorBoundary><KnowledgeGraphPage /></ErrorBoundary>} />
           <Route path="/repositories" element={<ErrorBoundary><RepositoriesPage /></ErrorBoundary>} />
           <Route path="/repositories/:repositoryId" element={<ErrorBoundary><RepositoryDetailPage /></ErrorBoundary>} />
+          <Route path="/knowledge-graph" element={<ErrorBoundary><KnowledgeGraphPage /></ErrorBoundary>} />
           <Route path="/desktop" element={<ErrorBoundary><DesktopPage /></ErrorBoundary>} />
           <Route path="/desktop/:clientId" element={<ErrorBoundary><DesktopDetailPage /></ErrorBoundary>} />
           <Route path="/settings" element={<ErrorBoundary><SettingsPage /></ErrorBoundary>} />
