@@ -1,5 +1,4 @@
 # NexusAI
-
 > **Personal Intelligence Operating System**
 
 [![Python](https://img.shields.io/badge/Python-3.11+-blue?logo=python&logoColor=white)](https://python.org)
@@ -7,22 +6,17 @@
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)](https://typescriptlang.org)
 [![pgvector](https://img.shields.io/badge/pgvector-0.5-336791?logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
-[![Ollama](https://img.shields.io/badge/Ollama-Local_AI-black?logo=ollama&logoColor=white)](https://ollama.com)
+[![Ollama](https://img.shields.io/badge/Ollama-Local_AI-black)](https://ollama.com)
+[![Tests](https://img.shields.io/badge/Tests-100%20passing-brightgreen)](#testing)
 [![License](https://img.shields.io/badge/License-Proprietary-red.svg)](#)
 
 ---
 
 ## What is NexusAI?
 
-NexusAI is not a chatbot. It is a Personal Intelligence Operating System, a fully local, privacy-first platform that turns your documents, notes, projects, and knowledge into an intelligent, searchable, AI-powered workspace.
+NexusAI is a fully local, privacy-first Personal Intelligence Operating System. It turns your documents, code repositories, and knowledge into an intelligent, searchable, AI-powered workspace — with no cloud, no external APIs, and no data leaving your machine.
 
-Instead of asking a generic AI questions, you interact with your own information:
-
-- Upload documents (PDF, DOCX, TXT, Markdown, CSV, XLSX)
-- Search them semantically to find meaning, not just keywords
-- Chat with your documents using local AI models
-- Organize everything into isolated workspaces
-- Keep all data on your machine with no cloud or external APIs required
+Upload documents, search them semantically, chat with your knowledge, explore code repositories, discover entity relationships, and sync local folders — all running on your own hardware via Ollama.
 
 ---
 
@@ -30,11 +24,11 @@ Instead of asking a generic AI questions, you interact with your own information
 
 | Principle | Description |
 |-----------|-------------|
-| 🏠 **Local First** | Runs entirely on your hardware via Ollama |
-| 🔒 **Privacy First** | No data leaves your machine |
-| 💰 **Cost Free** | No OpenAI, Gemini, or Anthropic keys required |
-| 🧠 **Intelligence First** | Built to understand, not just store |
-| ⚡ **Production Grade** | Clean architecture, tested, maintainable |
+| Local First | Runs entirely on your hardware via Ollama |
+| Privacy First | No data leaves your machine |
+| Cost Free | No OpenAI, Gemini, or Anthropic keys required |
+| Intelligence First | Built to understand, not just store |
+| Production Grade | Clean architecture, fully tested, maintainable |
 
 ---
 
@@ -42,13 +36,13 @@ Instead of asking a generic AI questions, you interact with your own information
 
 | Layer | Technology |
 |-------|------------|
-| **Frontend** | React 18, TypeScript, Vite, Tailwind CSS, Radix UI, TanStack Query |
-| **Backend** | FastAPI, Python 3.11+, SQLAlchemy 2.0, Alembic, Pydantic v2 |
-| **Database** | PostgreSQL 16 + pgvector (HNSW index for fast similarity search) |
-| **Cache / Queue** | Redis 7 + ARQ (async background workers) |
-| **AI / Embeddings** | Ollama with nomic-embed-text (768-dim), qwen3:8b, llama3, deepseek, phi |
-| **Search** | Hybrid search combining semantic cosine similarity, keyword pg_trgm, and RRF fusion |
-| **Infrastructure** | Docker, Docker Compose |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, TanStack Query, D3.js |
+| Backend | FastAPI, Python 3.11+, SQLAlchemy 2.0, Alembic, Pydantic v2 |
+| Database | PostgreSQL 16 + pgvector (HNSW index for fast similarity search) |
+| Cache / Queue | Redis 7 + ARQ (async background workers) |
+| AI / Embeddings | Ollama with nomic-embed-text (768-dim), qwen3:8b, llama3, deepseek, phi |
+| Search | Hybrid search combining semantic cosine similarity, keyword pg_trgm, and RRF fusion |
+| Infrastructure | Docker, Docker Compose |
 
 ---
 
@@ -57,81 +51,108 @@ Instead of asking a generic AI questions, you interact with your own information
 ### Phase 1 - Foundation
 **Status: Complete**
 
-- JWT authentication with HttpOnly cookies, bcrypt password hashing, and rate limiting
-- Multi-tenant workspace management with role-based access control (owner, admin, member, viewer)
-- File upload with SHA-256 deduplication and local storage
+- JWT authentication with HttpOnly cookies, bcrypt password hashing
+- Multi-tenant workspace management with role-based access (owner, admin, member, viewer)
+- File upload with SHA-256 deduplication and local disk storage
 - PostgreSQL schema with Alembic migrations and async SQLAlchemy 2.0
+- Dual-mode architecture: `APP_MODE=mock` (no infrastructure needed) or `APP_MODE=real` (full PostgreSQL)
 
 ---
 
 ### Phase 2 - Knowledge Engine
 **Status: Complete**
 
-- Document parsing for PDF, DOCX, TXT, Markdown, CSV, and XLSX formats
-- Intelligent text chunking with four strategies: recursive structure-aware, fixed-size, markdown-header, and sentence-boundary
-- Token counting via tiktoken using cl100k_base encoding
-- Embedding generation using Ollama nomic-embed-text at 768 dimensions, batched and retried
+- Document parsing for PDF, DOCX, TXT, Markdown, CSV, and XLSX
+- Four chunking strategies: recursive structure-aware, fixed-size, markdown-header, sentence-boundary
+- Token counting via tiktoken (cl100k_base)
+- Embedding generation via Ollama nomic-embed-text at 768 dimensions, batched with retry
 - pgvector storage with HNSW index for approximate nearest-neighbour search
 - Semantic search, keyword search, and hybrid search with Reciprocal Rank Fusion
-- Background document processing pipeline using ARQ and Redis with job tracking and exponential backoff retry
-- 69 unit tests passing
+- Background document processing pipeline (parse → chunk → embed → store) triggered automatically on upload
 
 ---
 
 ### Phase 3 - AI Workspace
 **Status: Complete**
 
-- Ollama LLM integration with qwen3:8b as default, also supporting llama3, deepseek-r1, phi3, and mistral
-- RAG pipeline that retrieves relevant document chunks, builds context, and generates grounded responses
-- Streaming chat responses via Server-Sent Events
-- Conversation history with persistent message storage
-- Responses that cite source documents and chunk numbers
-- Graceful fallback that works without Ollama running in development
-- Endpoints for chat, streaming, conversations, model listing, and health checks
+- Ollama LLM integration (qwen3:8b default, llama3, deepseek-r1, phi3, mistral)
+- Full RAG pipeline: retrieve relevant chunks, build context, generate grounded responses
+- Streaming chat via Server-Sent Events
+- Persistent conversation history
+- Source citations with document name and chunk number
+- Graceful fallback when Ollama is offline
 
 ---
 
 ### Phase 4 - Repository Intelligence
-**Status: Planned**
+**Status: Complete**
 
-- Git repository analysis and code understanding
-- Automatic documentation generation
-- Architecture discovery and dependency mapping across Python, TypeScript, and JavaScript
+- Git repository registration and filesystem analysis
+- Language statistics (file count, line count, percentage per language)
+- File tree navigation up to depth 3
+- Key file detection (README, package.json, Dockerfile, etc.)
+- Recent git commit history
+- Full-text code search across all source files
+- Repository summary generation
+- Python and TypeScript AST symbol extraction
+- 11 API routes with dual-mode (DB-backed real mode, in-memory mock)
+- Full repository management UI: list, add, clone, analyze, search, file tree
 
 ---
 
 ### Phase 5 - Desktop Companion
-**Status: Planned**
+**Status: Complete**
 
-- Local folder monitoring and background indexing
-- File system sync with the NexusAI workspace
-- Offline-capable desktop agent with system tray integration
+- Local folder monitoring and background file indexing
+- File system sync with NexusAI workspaces
+- Desktop client registration with heartbeat
+- Watched folder configuration with include/exclude patterns
+- Sync item tracking with conflict detection
+- Watch event logging (created, modified, deleted, moved)
+- Sync progress tracking and statistics
+- File storage service: saves uploaded files to disk with SHA-256 hash
+- Real-mode DB wiring: all routes use PostgreSQL when available, fall back to mock on error
+- `.env.example` with every variable documented
 
 ---
 
 ### Phase 6 - Knowledge Graph
-**Status: Planned**
+**Status: Complete**
 
-- Entity extraction and relationship discovery across documents
-- Cross-workspace intelligence
-- Interactive visual knowledge graph exploration
+- Entity extraction from document chunks using rule-based patterns (no external NLP model required)
+  - Proper nouns, acronyms, years, technology keywords, concept patterns
+  - Case-insensitive deduplication with frequency counting
+- Co-occurrence relationship building between entities
+- Full graph persistence: Entity, Relationship, EntityDocument tables (migration 006)
+- Interactive D3 force-directed graph visualization
+  - Zoom, pan, drag nodes, click to inspect
+  - Filter by entity type and search by name
+  - Color-coded by entity type (technology, concept, person, organization, etc.)
+- API endpoints: build graph, get graph data, list entities, clear graph
+- Works in mock mode with pre-seeded demo data; switches to real extraction with PostgreSQL
 
 ---
 
-## Development Mode
+## Dual Mode Architecture
 
-No database, Redis, or Ollama installation is required to run in development. The app runs on in-memory mock data so you can build and test the UI without setting up any infrastructure.
+The system runs in two modes controlled by a single environment variable:
 
-| Feature | Development | Production |
-|---------|-------------|------------|
-| Auth | Disabled (dev bypass) | JWT + HttpOnly cookies |
-| Database | In-memory mock data | PostgreSQL 16 + pgvector |
-| Vector Search | Mock results | HNSW semantic + hybrid search |
-| Document Processing | Instant mock indexing | Full parse, chunk, embed pipeline |
-| AI Chat | Mock replies | Ollama local LLM via RAG |
-| Background Jobs | No-op | ARQ + Redis worker |
+```
+APP_MODE=mock    # default — no DB, Redis, or Ollama needed
+APP_MODE=real    # PostgreSQL + pgvector + Ollama
+```
 
-To enable real AI chat, run `ollama pull qwen3:8b` and restart the backend.
+Every route tries the real DB path first. If the DB is unavailable it falls back to in-memory mock data automatically — the app never hard-crashes. Switch modes by editing `.env` and restarting the backend.
+
+| Feature | Mock mode | Real mode |
+|---------|-----------|-----------|
+| Auth | Dev bypass (no login needed) | JWT + HttpOnly cookies |
+| Database | In-memory store | PostgreSQL 16 + pgvector |
+| Document processing | Instant mock indexing | Full parse → chunk → embed → store |
+| Vector search | Canned results | HNSW semantic + keyword + hybrid |
+| AI chat | Fallback message | Ollama RAG pipeline |
+| Knowledge graph | Pre-seeded demo graph | Extracted from real document chunks |
+| File storage | No files saved | Local disk under `./storage` |
 
 ---
 
@@ -141,18 +162,17 @@ To enable real AI chat, run `ollama pull qwen3:8b` and restart the backend.
 
 - Python 3.11+
 - Node.js 18+
-- Docker, PostgreSQL, Redis, and Ollama are optional for full features
+- PostgreSQL, Redis, and Ollama are optional (mock mode works without them)
 
 ### Run in Development (No Infrastructure Needed)
 
 ```bash
-# Clone
 git clone https://github.com/sc8134/NexusAI.git
 cd NexusAI/nexus-ai
 
 # Backend
 cd backend
-py -3.11 -m venv .venv
+python -m venv .venv
 .venv\Scripts\activate        # Windows
 # source .venv/bin/activate   # macOS / Linux
 pip install -r requirements.txt
@@ -164,12 +184,24 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173**
+Open **http://localhost:5173** — no database, no Ollama, no configuration needed.
+
+### Enable Real AI Chat
+
+```bash
+# Install and start Ollama
+ollama pull nomic-embed-text
+ollama pull qwen3:8b
+ollama serve
+```
+
+Restart the backend. Chat will automatically use the live LLM.
 
 ### Run with Full Infrastructure (Docker)
 
 ```bash
 cp backend/.env.example backend/.env
+# Edit .env: set APP_MODE=real, USE_MOCK=false, and your DB/Redis URLs
 docker-compose up -d
 ```
 
@@ -189,25 +221,33 @@ docker-compose up -d
 ```
 nexus-ai/
 ├── backend/
-│   ├── ai/                  # LLM providers and RAG context retrieval
-│   ├── api/routes/          # FastAPI route handlers
-│   ├── core/                # Config, database, security, logging, exceptions
-│   ├── mock/                # In-memory dev store (no DB needed)
-│   ├── models/              # SQLAlchemy ORM models
-│   ├── schemas/             # Pydantic request and response schemas
-│   ├── services/            # Document parser, chunker, embeddings, vector search
-│   ├── workers/             # ARQ background job workers
-│   ├── alembic/             # Database migrations
-│   ├── tests/               # 69 unit tests
-│   └── main.py              # FastAPI application entry point
+│   ├── ai/                    # Ollama LLM provider, RAG context retrieval
+│   ├── api/routes/            # FastAPI route handlers (auth, workspaces,
+│   │                          #   documents, search, chat, repositories,
+│   │                          #   desktop, knowledge_graph)
+│   ├── core/                  # Config, database, security, logging, mode
+│   ├── mock/                  # In-memory dev store (no DB needed)
+│   ├── models/                # SQLAlchemy ORM models (user, workspace,
+│   │                          #   document, chunk, conversation, repository,
+│   │                          #   desktop, knowledge_graph)
+│   ├── services/              # document_parser, chunker, embeddings,
+│   │                          #   vector_search, document_processor,
+│   │                          #   file_storage, repository_analyzer,
+│   │                          #   repository_parser, knowledge_graph,
+│   │                          #   desktop_sync
+│   ├── workers/               # ARQ background job workers
+│   ├── alembic/               # 6 database migrations (001-006)
+│   ├── tests/                 # 100 unit tests
+│   └── main.py                # FastAPI application entry point
 ├── frontend/
 │   └── src/
-│       ├── components/      # UI components including chat panel, search, document viewer
-│       ├── hooks/           # React hooks
-│       ├── layouts/         # App layout and sidebar
-│       ├── pages/           # Dashboard, Workspace, Settings
-│       ├── services/        # Axios API client
-│       └── types/           # TypeScript interfaces
+│       ├── components/        # UI components (chat, search, error boundary)
+│       ├── hooks/             # React hooks
+│       ├── layouts/           # App layout with live status sidebar
+│       ├── pages/             # Dashboard, Workspace, Repositories,
+│       │                      #   KnowledgeGraph, Desktop, Settings
+│       ├── services/          # Axios API client with all endpoints
+│       └── types/             # TypeScript interfaces
 ├── docker-compose.yml
 └── README.md
 ```
@@ -221,7 +261,7 @@ nexus-ai/
 |--------|----------|-------------|
 | `POST` | `/api/v1/auth/register` | Register new user |
 | `POST` | `/api/v1/auth/login` | Login |
-| `POST` | `/api/v1/auth/refresh` | Refresh token |
+| `POST` | `/api/v1/auth/refresh` | Refresh access token |
 | `POST` | `/api/v1/auth/logout` | Logout |
 | `GET` | `/api/v1/auth/me` | Get current user |
 
@@ -233,15 +273,17 @@ nexus-ai/
 | `GET` | `/api/v1/workspaces/{id}` | Get workspace |
 | `PATCH` | `/api/v1/workspaces/{id}` | Update workspace |
 | `DELETE` | `/api/v1/workspaces/{id}` | Delete workspace |
+| `GET` | `/api/v1/workspaces/{id}/stats` | Document and chunk counts |
 
 ### Documents
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/v1/documents/upload` | Upload document |
+| `POST` | `/api/v1/documents/upload` | Upload and auto-process document |
 | `GET` | `/api/v1/documents` | List documents |
 | `GET` | `/api/v1/documents/{id}` | Get document |
 | `GET` | `/api/v1/documents/{id}/status` | Processing status |
-| `DELETE` | `/api/v1/documents/{id}` | Delete document |
+| `POST` | `/api/v1/documents/{id}/process` | Manually trigger processing |
+| `DELETE` | `/api/v1/documents/{id}` | Delete document and file |
 
 ### Search
 | Method | Endpoint | Description |
@@ -259,7 +301,36 @@ nexus-ai/
 | `GET` | `/api/v1/chat/conversations/{id}` | Get conversation with messages |
 | `DELETE` | `/api/v1/chat/conversations/{id}` | Delete conversation |
 | `GET` | `/api/v1/chat/models` | List available Ollama models |
-| `GET` | `/api/v1/chat/health` | LLM health check |
+| `GET` | `/api/v1/chat/health` | LLM and embedding health check |
+
+### Repositories
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/v1/repositories` | List repositories |
+| `POST` | `/api/v1/repositories` | Register local repository |
+| `POST` | `/api/v1/repositories/clone` | Clone from remote URL |
+| `GET` | `/api/v1/repositories/{id}` | Get repository |
+| `DELETE` | `/api/v1/repositories/{id}` | Delete repository |
+| `POST` | `/api/v1/repositories/{id}/analyze` | Run full analysis |
+| `GET` | `/api/v1/repositories/{id}/tree` | File tree (depth 3) |
+| `GET` | `/api/v1/repositories/{id}/stats` | Language statistics |
+| `GET` | `/api/v1/repositories/{id}/commits` | Recent git commits |
+| `GET` | `/api/v1/repositories/{id}/search` | Full-text code search |
+| `POST` | `/api/v1/repositories/{id}/docs` | Generate repository summary |
+
+### Knowledge Graph
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/knowledge-graph/{workspace_id}/build` | Extract entities and build graph |
+| `GET` | `/api/v1/knowledge-graph/{workspace_id}/graph` | Get nodes and edges |
+| `GET` | `/api/v1/knowledge-graph/{workspace_id}/entities` | List entities (filterable by type) |
+| `DELETE` | `/api/v1/knowledge-graph/{workspace_id}` | Clear graph for workspace |
+
+### System
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/v1/health` | Backend health and service status |
+| `GET` | `/api/v1/stats` | Global counts (workspaces, docs, chunks, repos, conversations) |
 
 ---
 
@@ -268,44 +339,59 @@ nexus-ai/
 ```bash
 cd backend
 
-# Run all unit tests
+# Run all tests
 python -m pytest tests/ -v
 
 # Run with coverage
 python -m pytest tests/ --cov=. --cov-report=term-missing
 
-# Skip integration tests (require a live database)
+# Skip integration tests (require live PostgreSQL)
 python -m pytest tests/ -v -m "not integration"
 ```
 
-Current result: **69 tests passing, 0 failures**
+Current result: **100 tests passing, 28 skipped (integration — require live DB), 0 failed**
+
+Test coverage includes:
+- Document parser (PDF, DOCX, TXT, Markdown, CSV, XLSX)
+- Text chunker (all 4 strategies)
+- Document processing pipeline
+- Repository parser (Python and TypeScript AST)
+- Chat context building and LLM configuration
+- Knowledge graph entity extraction and relationship building
+- Vector search configuration and scoring
+- Search API routes
 
 ---
 
 ## Security
 
 - Passwords hashed with bcrypt
-- JWT tokens with 30-minute access and 7-day refresh expiry
+- JWT tokens: 30-minute access, 7-day refresh
 - HttpOnly, Secure, SameSite=Lax cookies
 - Rate limiting on authentication endpoints
 - Input validation via Pydantic v2
 - SQL injection prevention via SQLAlchemy ORM
-- File type validation and 50MB size limit
+- File type validation and 50 MB size limit
 - SHA-256 file deduplication
 
 ---
 
 ## Environment Variables
 
+Copy `backend/.env.example` to `backend/.env` and edit as needed.
+
 ```env
-# Application
-ENVIRONMENT=development
+# Mode — mock (no DB) or real (PostgreSQL)
+APP_MODE=mock
+USE_MOCK=true
+
+# Security
 SECRET_KEY=your-secret-key-min-32-chars
 
-# Database
+# Database (required for real mode)
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/nexus_ai
 
-# Redis
+# Redis (required for real mode background jobs)
 REDIS_URL=redis://localhost:6379/0
 
 # AI
@@ -313,7 +399,6 @@ OLLAMA_BASE_URL=http://localhost:11434
 
 # Storage
 STORAGE_LOCAL_PATH=./storage
-STORAGE_MAX_FILE_SIZE=52428800
 ```
 
 ---
@@ -325,9 +410,7 @@ All rights reserved. This project and its source code are proprietary and confid
 ---
 
 <div align="center">
-
 Built to demonstrate production-grade full-stack engineering and local AI systems design.
 
-*NexusAI turns scattered knowledge into personal intelligence.*
-
+NexusAI turns scattered knowledge into personal intelligence.
 </div>
