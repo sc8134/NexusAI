@@ -1,5 +1,5 @@
 """
-Workspace routes — dual mode.
+Workspace routes: dual mode.
 
 Mock mode: in-memory mock store (mock.store.workspaces).
 Real mode: SQLAlchemy async queries against the workspaces table,
@@ -151,7 +151,7 @@ async def get_workspace(workspace_id: str):
                     "document_count": 0,
                 }
         except ValueError:
-            pass  # not a UUID — fall through to mock
+            pass  # not a UUID: fall through to mock
         except Exception as exc:
             logger.warning("get_workspace real-mode error, using mock: %s", exc)
 

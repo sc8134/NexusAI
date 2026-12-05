@@ -1,11 +1,12 @@
 """
-NexusAI Backend — dual-mode (APP_MODE=mock|real).
+NexusAI Backend: dual-mode (APP_MODE=mock|real).
 
-mock (default): no DB, Redis, or Ollama required — all routes use in-memory data.
+mock (default): no DB, Redis, or Ollama required; all routes use in-memory data.
 real:           PostgreSQL + pgvector + Redis + Ollama (graceful fallback on connect error).
 """
 from contextlib import asynccontextmanager
 import logging
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,26 +26,28 @@ CORS_ORIGINS = [
 ]
 
 # Track service health for the /health endpoint
-_service_status: dict = {}
+_service_status: dict[str, str] = {}
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> None:
     global _service_status
+
     if is_mock_mode():
-        logger.info("NexusAI starting in MOCK mode — no infrastructure required")
+        logger.info("NexusAI starting in MOCK mode: no infrastructure required")
         _service_status = {
             "database": "skipped",
             "ollama": "skipped",
             "redis": "skipped",
         }
     else:
-        logger.info("NexusAI starting in REAL mode — connecting to infrastructure")
+        logger.info("NexusAI starting in REAL mode: connecting to infrastructure")
         _service_status = {
             "database": "skipped",
             "ollama": "skipped",
             "redis": "skipped",
         }
+
         # Database init
         try:
             from core.database import init_db
@@ -52,19 +55,19 @@ async def lifespan(app: FastAPI):
             _service_status["database"] = "connected"
             logger.info("Database initialized")
         except Exception as exc:
-            logger.warning("Database init failed — continuing without DB: %s", exc)
+            logger.warning("Database init failed: continuing without DB: %s", exc)
 
         # Redis connect check
         try:
             from core.config import settings
-            import aioredis  # type: ignore[import]
-            redis = await aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=2)
-            await redis.ping()
-            await redis.close()
+            import redis.asyncio as redis
+            client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=2)
+            await client.ping()
+            await client.close()
             _service_status["redis"] = "connected"
             logger.info("Redis connected")
         except Exception as exc:
-            logger.warning("Redis not available — continuing without Redis: %s", exc)
+            logger.warning("Redis not available: continuing without Redis: %s", exc)
 
         # Ollama health check
         try:
@@ -75,9 +78,9 @@ async def lifespan(app: FastAPI):
                 _service_status["ollama"] = "healthy"
                 logger.info("Ollama connected")
             else:
-                logger.warning("Ollama not healthy — continuing without Ollama")
+                logger.warning("Ollama not healthy: continuing without Ollama")
         except Exception as exc:
-            logger.warning("Ollama not available — continuing without Ollama: %s", exc)
+            logger.warning("Ollama not available: continuing without Ollama: %s", exc)
 
     yield
 
@@ -109,17 +112,18 @@ def create_app() -> FastAPI:
     )
 
     @app.exception_handler(RequestValidationError)
-    async def validation_handler(request, exc):
+    async def validation_handler(request: Any, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse(
             status_code=422,
             content={"code": "VALIDATION_ERROR", "message": "Validation failed", "details": exc.errors()},
         )
 
     @app.exception_handler(StarletteHTTPException)
-    async def http_handler(request, exc):
+    async def http_handler(request: Any, exc: StarletteHTTPException) -> JSONResponse:
         detail = exc.detail if isinstance(exc.detail, dict) else {"code": "HTTP_ERROR", "message": str(exc.detail)}
         return JSONResponse(status_code=exc.status_code, content=detail)
 
+    # Import routers locally to avoid circular imports
     from api.routes.auth import router as auth_router
     from api.routes.workspaces import router as workspaces_router
     from api.routes.documents import router as documents_router
@@ -129,17 +133,17 @@ def create_app() -> FastAPI:
     from api.routes.desktop import router as desktop_router
     from api.routes.knowledge_graph import router as knowledge_graph_router
 
-    app.include_router(auth_router,           prefix=API_PREFIX)
-    app.include_router(workspaces_router,     prefix=API_PREFIX)
-    app.include_router(documents_router,      prefix=API_PREFIX)
-    app.include_router(search_router,         prefix=API_PREFIX)
-    app.include_router(chat_router,           prefix=API_PREFIX)
-    app.include_router(repositories_router,   prefix=API_PREFIX + "/repositories",    tags=["Repositories"])
-    app.include_router(desktop_router,        prefix=API_PREFIX)
+    app.include_router(auth_router, prefix=API_PREFIX)
+    app.include_router(workspaces_router, prefix=API_PREFIX)
+    app.include_router(documents_router, prefix=API_PREFIX)
+    app.include_router(search_router, prefix=API_PREFIX)
+    app.include_router(chat_router, prefix=API_PREFIX)
+    app.include_router(repositories_router, prefix=f"{API_PREFIX}/repositories", tags=["Repositories"])
+    app.include_router(desktop_router, prefix=API_PREFIX)
     app.include_router(knowledge_graph_router, prefix=API_PREFIX)
 
-    @app.get(API_PREFIX + "/health", tags=["Health"])
-    async def health():
+    @app.get(f"{API_PREFIX}/health", tags=["Health"])
+    async def health() -> dict[str, Any]:
         mode = "mock" if is_mock_mode() else "real"
         return {
             "status": "healthy",
@@ -148,8 +152,8 @@ def create_app() -> FastAPI:
             "services": _service_status,
         }
 
-    @app.get(API_PREFIX + "/stats", tags=["Health"])
-    async def global_stats():
+    @app.get(f"{API_PREFIX}/stats", tags=["Health"])
+    async def global_stats() -> dict[str, Any]:
         """Return aggregate counts across the whole application."""
         if not is_mock_mode():
             try:
@@ -180,7 +184,12 @@ def create_app() -> FastAPI:
                 logger.warning("global_stats real-mode error: %s", exc)
 
         # Mock stats
-        from mock.store import workspaces as mock_ws, documents as mock_docs, conversations as mock_convs, repositories as mock_repos
+        from mock.store import (
+            workspaces as mock_ws,
+            documents as mock_docs,
+            conversations as mock_convs,
+            repositories as mock_repos,
+        )
         return {
             "workspaces": len(mock_ws),
             "documents": len(mock_docs),
@@ -191,7 +200,7 @@ def create_app() -> FastAPI:
         }
 
     @app.get("/", tags=["Root"])
-    async def root():
+    async def root() -> dict[str, Any]:
         mode = "mock" if is_mock_mode() else "real"
         return {
             "name": "NexusAI",
@@ -205,6 +214,7 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
 
 if __name__ == "__main__":
     import uvicorn

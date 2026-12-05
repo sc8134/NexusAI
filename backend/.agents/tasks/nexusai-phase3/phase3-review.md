@@ -1,6 +1,6 @@
-# Phase 3 AI Workspace — Code Review
+# Phase 3 AI Workspace - Code Review
 
-Commit reviewed: `4b36d66` — `feat(phase3): AI workspace chat routes, Ollama integration, mock fallback, tests`
+Commit reviewed: `4b36d66` - `feat(phase3): AI workspace chat routes, Ollama integration, mock fallback, tests`
 
 Files changed: `backend/mock/store.py`, `backend/api/routes/chat.py`, `backend/tests/test_chat.py`
 
@@ -51,7 +51,7 @@ The router carries `prefix="/chat"`, so all paths resolve correctly.
 ### 4. `POST /chat` and `POST /chat/stream` gracefully handle Ollama unavailability
 **PASS.**
 
-`POST /chat`: the entire LLM + RAG block is wrapped in `try/except Exception: pass`; `reply` is pre-set to `_FALLBACK_MSG` before the try block. Any exception leaves `reply` as the fallback string and execution continues to build and return the assistant message normally — no 500.
+`POST /chat`: the entire LLM + RAG block is wrapped in `try/except Exception: pass`; `reply` is pre-set to `_FALLBACK_MSG` before the try block. Any exception leaves `reply` as the fallback string and execution continues to build and return the assistant message normally - no 500.
 
 `POST /chat/stream`: the inner `_ollama_stream` generator wraps the Ollama path in `try/except Exception:`. On failure it yields the fallback message character-by-character, then yields a `{"done": true}` sentinel and persists the assistant message. The outer `chat_stream` handler returns a `StreamingResponse` unconditionally and therefore cannot itself raise a 500.
 
@@ -66,8 +66,8 @@ File added as `backend/tests/test_chat.py` (258 lines).
 |---|---|
 | `ContextRetriever._build_context` | `test_build_context_empty`, `test_build_context_with_results`, `test_build_context_token_limit` |
 | `ContextRetriever._build_messages` | `test_build_messages_no_context`, `test_build_messages_with_context`, `test_build_messages_with_history` |
-| `OllamaLLMProvider` config | `TestOllamaConfig` — 5 tests covering defaults, custom config, instantiation, `_build_options`, `_convert_messages` |
-| Chat routes with mock store | `TestChatRoutesMock` — 7 async route tests using `AsyncClient` + cleared `mock.store` |
+| `OllamaLLMProvider` config | `TestOllamaConfig` - 5 tests covering defaults, custom config, instantiation, `_build_options`, `_convert_messages` |
+| Chat routes with mock store | `TestChatRoutesMock` - 7 async route tests using `AsyncClient` + cleared `mock.store` |
 
 ---
 

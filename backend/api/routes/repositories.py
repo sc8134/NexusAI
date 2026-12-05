@@ -1,5 +1,5 @@
 """
-Repository API routes — dual mode.
+Repository API routes: dual mode.
 
 Mock mode (APP_MODE=mock): in-memory store seeded with one demo entry.
 Real mode (APP_MODE=real): PostgreSQL via SQLAlchemy, falls back to mock on

@@ -33,7 +33,7 @@ class MockSearchResponse:
 
 
 class MockVectorSearch:
-    """Returns empty search results — no pgvector required."""
+    """Returns empty search results: no pgvector required."""
 
     async def search(self, query: str, workspace_id: Any = None, **kwargs) -> MockSearchResponse:
         return MockSearchResponse(query=query)
@@ -47,7 +47,7 @@ class MockProcessingResult:
     document_id: str = "mock-doc"
     status: str = "indexed"
     chunk_count: int = 0
-    message: str = "Mock processing — no real work done"
+    message: str = "Mock processing: no real work done"
 
 
 class MockDocumentProcessor:
@@ -68,7 +68,7 @@ class MockEmbeddingResult:
 
 
 class MockEmbeddingService:
-    """Returns zero vectors — no Ollama required."""
+    """Returns zero vectors: no Ollama required."""
 
     async def embed(self, texts: list[str], **kwargs) -> MockEmbeddingResult:
         return MockEmbeddingResult(embeddings=[[0.0] * 768] * len(texts))

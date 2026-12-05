@@ -1,10 +1,10 @@
 """
-Knowledge Graph routes — Phase 6.
+Knowledge Graph routes: Phase 6.
 
-POST  /knowledge-graph/{workspace_id}/build  — extract entities from all chunks
-GET   /knowledge-graph/{workspace_id}/graph  — get nodes + edges for visualisation
-GET   /knowledge-graph/{workspace_id}/entities — list entities (filterable by type)
-DELETE /knowledge-graph/{workspace_id}       — clear graph for workspace
+POST  /knowledge-graph/{workspace_id}/build : extract entities from all chunks
+GET   /knowledge-graph/{workspace_id}/graph : get nodes + edges for visualisation
+GET   /knowledge-graph/{workspace_id}/entities: list entities (filterable by type)
+DELETE /knowledge-graph/{workspace_id}      : clear graph for workspace
 """
 import logging
 from typing import Optional
@@ -25,7 +25,7 @@ async def build_graph(workspace_id: str):
             "entities": 10,
             "relationships": 10,
             "workspace_id": workspace_id,
-            "message": "Mock graph built — upload real documents and switch to real mode for live extraction.",
+            "message": "Mock graph built: upload real documents and switch to real mode for live extraction.",
         }
     from services.knowledge_graph import build_knowledge_graph
     return await build_knowledge_graph(workspace_id)

@@ -28,7 +28,7 @@ def save_upload(
     Write *content* to disk.
 
     Returns:
-        (storage_path, sha256_hex) — storage_path is relative to STORAGE_LOCAL_PATH
+        (storage_path, sha256_hex): storage_path is relative to STORAGE_LOCAL_PATH
     """
     ext = Path(filename).suffix.lower()
     relative = f"{workspace_id}/{doc_id}{ext}"

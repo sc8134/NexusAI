@@ -3,7 +3,7 @@ Core configuration for NexusAI backend.
 Uses Pydantic Settings for type-safe configuration management.
 """
 from functools import lru_cache
-from typing import Optional
+from typing import Optional, List
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = Field(default="development", pattern="^(development|staging|production)$")
     DEBUG: bool = True
     API_PREFIX: str = "/api/v1"
-    APP_MODE: str = Field(default="mock")   # 'mock' | 'real'
+    APP_MODE: str = Field(default="mock")  # 'mock' | 'real'
     USE_MOCK: bool = Field(default=True)
 
     # Server
@@ -50,16 +50,16 @@ class Settings(BaseSettings):
     REDIS_MAX_CONNECTIONS: int = 50
 
     # CORS
-    CORS_ORIGINS: list[str] = Field(default=["http://localhost:5173", "http://localhost:3000"])
+    CORS_ORIGINS: List[str] = Field(default=["http://localhost:5173", "http://localhost:3000"])
     CORS_ALLOW_CREDENTIALS: bool = True
-    CORS_ALLOW_METHODS: list[str] = ["*"]
-    CORS_ALLOW_HEADERS: list[str] = ["*"]
+    CORS_ALLOW_METHODS: List[str] = ["*"]
+    CORS_ALLOW_HEADERS: List[str] = ["*"]
 
     # File Storage
     STORAGE_TYPE: str = Field(default="local", pattern="^(local|s3|r2)$")
     STORAGE_LOCAL_PATH: str = "./storage"
     STORAGE_MAX_FILE_SIZE: int = 50 * 1024 * 1024  # 50MB
-    STORAGE_ALLOWED_TYPES: list[str] = [
+    STORAGE_ALLOWED_TYPES: List[str] = [
         "application/pdf",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "text/plain",
@@ -72,7 +72,7 @@ class Settings(BaseSettings):
     REPO_MAX_FILE_SIZE: int = 1024 * 1024  # 1MB per file
     REPO_CLONE_TIMEOUT: int = 300  # 5 minutes
     REPO_ANALYSIS_BATCH_SIZE: int = 32
-    REPO_SUPPORTED_LANGUAGES: list[str] = [
+    REPO_SUPPORTED_LANGUAGES: List[str] = [
         "python", "javascript", "typescript", "go", "rust",
         "java", "cpp", "csharp", "ruby", "php", "swift",
         "kotlin", "scala",
@@ -112,14 +112,14 @@ class Settings(BaseSettings):
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
-    def parse_cors_origins(cls, v: str | list[str]) -> list[str]:
+    def parse_cors_origins(cls, v: str | List[str]) -> List[str]:
         if isinstance(v, str):
             return [origin.strip() for origin in v.split(",")]
         return v
 
     @field_validator("CORS_ALLOW_METHODS", "CORS_ALLOW_HEADERS", "STORAGE_ALLOWED_TYPES", mode="before")
     @classmethod
-    def parse_comma_list(cls, v: str | list[str]) -> list[str]:
+    def parse_comma_list(cls, v: str | List[str]) -> List[str]:
         if isinstance(v, str):
             return [item.strip() for item in v.split(",")]
         return v

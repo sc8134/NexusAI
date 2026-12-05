@@ -20,7 +20,7 @@ class TestPDFParser:
     """Tests for PDF parser."""
     
     def test_parse_simple_pdf(self, sample_pdf_content):
-        """Test parsing a simple PDF — verifies parser runs and returns a ParsedDocument."""
+        """Test parsing a simple PDF: verifies parser runs and returns a ParsedDocument."""
         parser = PDFParser()
         stream = BytesIO(sample_pdf_content)
         result = parser.parse_stream(stream, "test.pdf")
@@ -245,7 +245,7 @@ class TestDocumentParserIntegration:
         stream = BytesIO(large_content.encode("utf-8"))
         result = parser.parse_stream(stream, "large.txt")
 
-        # word_count uses split() — 10000 words separated by spaces
+        # word_count uses split(): 10000 words separated by spaces
         assert result.word_count == 10000
         assert len(result.content) > 10000
 
@@ -271,9 +271,9 @@ class TestParserErrorHandling:
             parser.parse_stream(stream, "invalid.docx")
     
     def test_corrupted_csv(self):
-        """Test handling of a CSV with inconsistent columns — pandas handles gracefully."""
+        """Test handling of a CSV with inconsistent columns: pandas handles gracefully."""
         parser = CSVParser()
-        # Inconsistent column counts — pandas reads with NaN fill, should not raise
+        # Inconsistent column counts: pandas reads with NaN fill, should not raise
         stream = BytesIO(b"col1,col2\nval1\nval2,val3,val4")
         result = parser.parse_stream(stream, "test.csv")
         assert isinstance(result, ParsedDocument)

@@ -1,5 +1,5 @@
 """
-Test configuration and fixtures — lightweight, no live DB required.
+Test configuration and fixtures: lightweight, no live DB required.
 """
 import os
 

@@ -1,5 +1,5 @@
 """
-Knowledge Graph tests — Phase 6.
+Knowledge Graph tests: Phase 6.
 """
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch

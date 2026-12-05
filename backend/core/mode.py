@@ -1,8 +1,8 @@
 """
 Application mode detection.
 
-APP_MODE=mock (default) — no infrastructure needed.
-APP_MODE=real           — PostgreSQL + pgvector + Redis + Ollama.
+APP_MODE=mock (default): no infrastructure needed.
+APP_MODE=real          : PostgreSQL + pgvector + Redis + Ollama.
 """
 from functools import lru_cache
 

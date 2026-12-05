@@ -1,5 +1,5 @@
 """
-Chat routes — full Phase 3 implementation.
+Chat routes: full Phase 3 implementation.
 
 Tries Ollama LLM + RAG when available; falls back to a helpful mock
 response so the app works with no DB, no Redis, and no Ollama.
@@ -376,7 +376,7 @@ async def list_models():
         "models": mock_models,
         "provider": "mock",
         "healthy": False,
-        "note": "Ollama not connected — mock model list",
+        "note": "Ollama not connected: mock model list",
     }
 
 

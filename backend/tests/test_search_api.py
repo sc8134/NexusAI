@@ -16,7 +16,7 @@ from services.vector_search import SearchResponse, SearchResult
 
 
 @pytest.mark.integration
-@pytest.mark.skip(reason="integration test — requires live PostgreSQL")
+@pytest.mark.skip(reason="integration test: requires live PostgreSQL")
 class TestSearchAPI:
     """Tests for search API endpoints."""
     
@@ -282,7 +282,7 @@ class TestSearchAPI:
 
 
 @pytest.mark.integration
-@pytest.mark.skip(reason="integration test — requires live PostgreSQL")
+@pytest.mark.skip(reason="integration test: requires live PostgreSQL")
 class TestSearchAPIWithResults:
     """Tests for search API with actual results."""
     
@@ -342,7 +342,7 @@ class TestSearchAPIWithResults:
 
 # Test search service integration
 @pytest.mark.integration
-@pytest.mark.skip(reason="integration test — requires live PostgreSQL")
+@pytest.mark.skip(reason="integration test: requires live PostgreSQL")
 class TestSearchServiceIntegration:
     """Integration tests for search service with API."""
     

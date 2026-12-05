@@ -1,5 +1,5 @@
 /**
- * useAuth — dual mode.
+ * useAuth: dual mode.
  *
  * VITE_DEV_MODE=true: returns a static dev user, skips all API calls.
  * Otherwise: full JWT flow (login, register, refresh, logout).

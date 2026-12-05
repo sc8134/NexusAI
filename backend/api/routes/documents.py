@@ -1,5 +1,5 @@
 """
-Document routes — dual mode.
+Document routes: dual mode.
 
 Mock mode: in-memory mock store (instant "indexed" for dev UX).
 Real mode: saves file to disk, triggers background processing pipeline
@@ -122,7 +122,7 @@ async def upload_document(
             # Kick off background processing pipeline (parse → chunk → embed → store)
             background_tasks.add_task(_process_document_background, doc_id, workspace_id)
 
-            return {"id": doc_id, "filename": file.filename, "status": "pending", "message": "Document uploaded — processing started."}
+            return {"id": doc_id, "filename": file.filename, "status": "pending", "message": "Document uploaded: processing started."}
         except Exception as exc:
             logger.warning("upload_document real-mode error, using mock: %s", exc)
 
@@ -304,7 +304,7 @@ async def _process_document_background(document_id: str, workspace_id: str) -> N
     Run the full document pipeline in the background.
 
     parse → chunk → embed → store
-    Falls back gracefully when Ollama is offline — marks the document as
+    Falls back gracefully when Ollama is offline: marks the document as
     'failed' with a clear error message rather than silently dropping it.
     """
     import uuid as _uuid

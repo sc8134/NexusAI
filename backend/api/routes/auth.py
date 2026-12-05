@@ -1,5 +1,5 @@
 """
-Auth routes — dual mode.
+Auth routes: dual mode.
 
 Mock mode / no SECRET_KEY: returns a static dev user object for all endpoints.
 Real mode: register, login, refresh, logout, /me with proper JWT.
@@ -83,7 +83,7 @@ async def me(
 @router.post("/register")
 async def register(data: RegisterRequest):
     if is_mock_mode():
-        return {"user": DEV_USER, "message": "Mock mode — registration skipped"}
+        return {"user": DEV_USER, "message": "Mock mode: registration skipped"}
 
     try:
         from core.security import hash_password, create_token_pair
@@ -114,7 +114,7 @@ async def register(data: RegisterRequest):
         raise
     except Exception as exc:
         logger.warning("register failed: %s", exc)
-        return {"user": DEV_USER, "message": "Registration unavailable — returning dev user"}
+        return {"user": DEV_USER, "message": "Registration unavailable: returning dev user"}
 
 
 @router.post("/login")

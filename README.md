@@ -14,9 +14,9 @@
 
 ## What is NexusAI?
 
-NexusAI is a fully local, privacy-first Personal Intelligence Operating System. It turns your documents, code repositories, and knowledge into an intelligent, searchable, AI-powered workspace — with no cloud, no external APIs, and no data leaving your machine.
+NexusAI is a fully local, privacy-first Personal Intelligence Operating System. It turns your documents, code repositories, and knowledge into an intelligent, searchable, AI-powered workspace - with no cloud, no external APIs, and no data leaving your machine.
 
-Upload documents, search them semantically, chat with your knowledge, explore code repositories, discover entity relationships, and sync local folders — all running on your own hardware via Ollama.
+Upload documents, search them semantically, chat with your knowledge, explore code repositories, discover entity relationships, and sync local folders - all running on your own hardware via Ollama.
 
 ---
 
@@ -138,11 +138,11 @@ Upload documents, search them semantically, chat with your knowledge, explore co
 The system runs in two modes controlled by a single environment variable:
 
 ```
-APP_MODE=mock    # default — no DB, Redis, or Ollama needed
+APP_MODE=mock    # default - no DB, Redis, or Ollama needed
 APP_MODE=real    # PostgreSQL + pgvector + Ollama
 ```
 
-Every route tries the real DB path first. If the DB is unavailable it falls back to in-memory mock data automatically — the app never hard-crashes. Switch modes by editing `.env` and restarting the backend.
+Every route tries the real DB path first. If the DB is unavailable it falls back to in-memory mock data automatically - the app never hard-crashes. Switch modes by editing `.env` and restarting the backend.
 
 | Feature | Mock mode | Real mode |
 |---------|-----------|-----------|
@@ -184,7 +184,7 @@ npm install
 npm run dev
 ```
 
-Open **http://localhost:5173** — no database, no Ollama, no configuration needed.
+Open **http://localhost:5173** - no database, no Ollama, no configuration needed.
 
 ### Enable Real AI Chat
 
@@ -349,7 +349,7 @@ python -m pytest tests/ --cov=. --cov-report=term-missing
 python -m pytest tests/ -v -m "not integration"
 ```
 
-Current result: **100 tests passing, 28 skipped (integration — require live DB), 0 failed**
+Current result: **100 tests passing, 28 skipped (integration - require live DB), 0 failed**
 
 Test coverage includes:
 - Document parser (PDF, DOCX, TXT, Markdown, CSV, XLSX)
@@ -381,7 +381,7 @@ Test coverage includes:
 Copy `backend/.env.example` to `backend/.env` and edit as needed.
 
 ```env
-# Mode — mock (no DB) or real (PostgreSQL)
+# Mode - mock (no DB) or real (PostgreSQL)
 APP_MODE=mock
 USE_MOCK=true
 

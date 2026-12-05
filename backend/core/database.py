@@ -26,7 +26,7 @@ class Base(DeclarativeBase):
     pass
 
 
-# Lazy singletons — created on first use, never at import time.
+# Lazy singletons: created on first use, never at import time.
 _engine: Optional[AsyncEngine] = None
 _session_maker: Optional[async_sessionmaker] = None
 
@@ -102,7 +102,7 @@ async def get_db_context() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def init_db() -> None:
-    """Initialize database — create all tables."""
+    """Initialize database: create all tables."""
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 

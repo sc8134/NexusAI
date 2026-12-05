@@ -105,7 +105,7 @@ export function ChatPanel({ workspaceId, initialConversationId }: ChatProps) {
     staleTime: 5 * 60 * 1000,
   })
 
-  // Derived data — must be declared before effects that use them
+  // Derived data: must be declared before effects that use them
   const conversations = conversationsData?.data?.conversations || []
   const convData = currentConversation?.data
   const convMessages: Message[] = convData?.messages || []

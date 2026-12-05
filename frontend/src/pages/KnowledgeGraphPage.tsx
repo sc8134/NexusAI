@@ -84,7 +84,7 @@ export function KnowledgeGraphPage() {
     mutationFn: () => api.post(`/knowledge-graph/${selectedWorkspace}/build`),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['knowledge-graph', selectedWorkspace] })
-      toast.success(`Graph built — ${res.data.entities} entities, ${res.data.relationships} relationships`)
+      toast.success(`Graph built: ${res.data.entities} entities, ${res.data.relationships} relationships`)
     },
     onError: () => toast.error('Failed to build graph'),
   })

@@ -205,7 +205,7 @@ export function SettingsPage() {
                   />
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Set in backend .env as <code className="font-mono">OLLAMA_BASE_URL</code>. This field is display-only — restart the backend to apply changes.
+                  Set in backend .env as <code className="font-mono">OLLAMA_BASE_URL</code>. This field is display-only: restart the backend to apply changes.
                 </p>
               </div>
 
@@ -276,7 +276,7 @@ export function SettingsPage() {
                 ))}
               </div>
               <p className="text-sm text-muted-foreground">
-                NexusAI is fully local-first. No external AI APIs are used — everything runs on your machine via Ollama. All data stays on your device.
+                NexusAI is fully local-first. No external AI APIs are used: everything runs on your machine via Ollama. All data stays on your device.
               </p>
             </CardContent>
           </Card>

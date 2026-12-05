@@ -1,5 +1,5 @@
 """
-Search routes — dual mode.
+Search routes: dual mode.
 
 Mock mode: returns canned mock results.
 Real mode: uses VectorSearch service with pgvector; falls back to mock on failure.

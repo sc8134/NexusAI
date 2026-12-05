@@ -1,5 +1,5 @@
 """
-Core module — lazy exports so imports never crash when DB is unavailable.
+Core module: lazy exports so imports never crash when DB is unavailable.
 """
 
 try:

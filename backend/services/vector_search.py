@@ -477,7 +477,7 @@ class VectorSearchService:
         Combine results using Reciprocal Rank Fusion (RRF).
 
         RRF score = sum(1 / (k + rank)) across each ranked list.
-        This is rank-based so raw score scales don't matter — no normalization needed.
+        This is rank-based so raw score scales don't matter: no normalization needed.
         k=60 is the standard constant that dampens the effect of high ranks.
         """
         # Map chunk_id -> (best result object, 1-based rank in that list)

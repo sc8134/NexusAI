@@ -277,18 +277,6 @@ export function DesktopDetailPage() {
     }
   }
 
-  // Sync progress polling
-  if (syncProgressData?.data) {
-    setSyncProgress(syncProgressData.data)
-    if (syncProgressData.data.progress >= 100) {
-      setSyncTaskId(null)
-      setSyncProgress(null)
-      queryClient.invalidateQueries({ queryKey: ['syncItems', clientId] })
-      queryClient.invalidateQueries({ queryKey: ['syncStats', clientId] })
-      toast.success('Sync completed')
-    }
-  }
-
   const folders = foldersData?.data?.folders || []
   const syncItems = syncItemsData?.data?.items || []
   const events = eventsData?.data?.events || []

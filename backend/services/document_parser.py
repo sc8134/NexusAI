@@ -167,7 +167,7 @@ class DOCXParser(DocumentParserBase):
                     "created": str(doc.core_properties.created) if doc.core_properties.created else "",
                     "modified": str(doc.core_properties.modified) if doc.core_properties.modified else "",
                 })
-            # Extract text from paragraphs — strip style prefix for clean embedding content
+            # Extract text from paragraphs: strip style prefix for clean embedding content
             # Store style in metadata separately
             embedding_parts = []  # Clean text for embedding/search
             display_parts = []    # Styled text for display (kept in metadata)

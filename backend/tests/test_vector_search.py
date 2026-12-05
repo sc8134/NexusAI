@@ -17,7 +17,7 @@ from models.document import Document
 
 
 @pytest.mark.integration
-@pytest.mark.skip(reason="integration test — requires live PostgreSQL")
+@pytest.mark.skip(reason="integration test: requires live PostgreSQL")
 class TestSearchConfig:
     """Tests for search configuration."""
     
@@ -48,7 +48,7 @@ class TestSearchConfig:
 
 
 @pytest.mark.integration
-@pytest.mark.skip(reason="integration test — requires live PostgreSQL")
+@pytest.mark.skip(reason="integration test: requires live PostgreSQL")
 class TestVectorSearchService:
     """Tests for vector search service."""
     
@@ -210,7 +210,7 @@ class TestVectorSearchService:
 
 
 @pytest.mark.integration
-@pytest.mark.skip(reason="integration test — requires live PostgreSQL")
+@pytest.mark.skip(reason="integration test: requires live PostgreSQL")
 class TestSearchResult:
     """Tests for search result models."""
     
@@ -261,7 +261,7 @@ class TestSearchResult:
 
 
 @pytest.mark.integration
-@pytest.mark.skip(reason="integration test — requires live PostgreSQL")
+@pytest.mark.skip(reason="integration test: requires live PostgreSQL")
 class TestSearchIntegration:
     """Integration-style tests for search service."""
     
@@ -304,7 +304,7 @@ class TestSearchIntegration:
 
 # Mock-based tests for database operations
 @pytest.mark.integration
-@pytest.mark.skip(reason="integration test — requires live PostgreSQL")
+@pytest.mark.skip(reason="integration test: requires live PostgreSQL")
 class TestVectorSearchDatabase:
     """Tests for database operations (mocked)."""
     

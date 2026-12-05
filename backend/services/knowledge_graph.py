@@ -1,8 +1,8 @@
 """
-Knowledge Graph service — Phase 6.
+Knowledge Graph service: Phase 6.
 
 Extracts entities and relationships from document chunks, persists them,
-and provides graph query functions.  Works without any external NLP model —
+and provides graph query functions. Works without any external NLP model:
 uses regex + pattern matching so it runs fully offline.
 
 For richer extraction, an Ollama LLM call path is provided but optional.
@@ -150,7 +150,7 @@ async def build_knowledge_graph(workspace_id: str) -> dict:
             chunks = result.scalars().all()
 
             if not chunks:
-                return {"entities": 0, "relationships": 0, "message": "No indexed chunks found — upload and process documents first."}
+                return {"entities": 0, "relationships": 0, "message": "No indexed chunks found: upload and process documents first."}
 
             # Clear old graph data for this workspace
             await db.execute(delete(Relationship).where(Relationship.workspace_id == ws_uuid))

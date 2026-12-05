@@ -1,0 +1,113 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexus-desktop"
+version = "0.1.0"
+description = "NexusAI Desktop Companion - Local file sync and folder watching"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Proprietary"}
+authors = [
+    {name = "NexusAI Team", email = "dev@nexusai.local"}
+]
+keywords = ["desktop", "sync", "file-watcher", "local-first"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: MacOS X",
+    "Environment :: X11 Applications",
+    "Intended Audience :: End Users/Desktop",
+    "License :: Other/Proprietary License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Desktop Environment",
+    "Topic :: System :: Archiving :: Mirroring",
+]
+
+dependencies = [
+    "requests>=2.31",
+    "pystray>=0.19",
+    "pillow>=10.0",
+    "watchdog>=3.0",
+    "pywebview>=5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "pytest-asyncio>=0.21",
+    "ruff>=0.1",
+    "pyinstaller>=6.0",
+]
+windows = [
+    "win10toast>=0.9",
+    "pywin32>=306",
+]
+macos = [
+    "pyobjc-framework-Cocoa>=10.0",
+    "pyobjc-framework-LaunchServices>=10.0",
+]
+linux = [
+    "python-xlib>=0.33",
+]
+
+[project.entry-points]
+console_scripts = [
+    "nexus-desktop = nexus_desktop.cli:main",
+    "nexus-agent = nexus_desktop.agent:run_agent",
+]
+
+[project.urls]
+Homepage = "https://github.com/sc8134/nexus-ai"
+Repository = "https://github.com/sc8134/nexus-ai"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["nexus_desktop*"]
+
+[tool.setuptools.package-data]
+nexus_desktop = ["assets/*"]
+
+[tool.pyinstaller]
+name = "nexus-ai"
+onefile = false
+windowed = true
+icon = "assets/icon.ico"
+add-data = [
+    "nexus_desktop/assets/*:nexus_desktop/assets",
+    "assets/icon.ico:.",
+]
+hidden-imports = [
+    "win32api",
+    "win32con",
+    "win32gui",
+    "win32clipboard",
+    "pystray",
+    "PIL",
+    "webview",
+    "watchdog",
+    "requests",
+]
+exclude-modules = [
+    "tkinter",
+    "matplotlib",
+    "numpy",
+    "pandas",
+    "scipy",
+    "jupyter",
+    "notebook",
+    "IPython",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

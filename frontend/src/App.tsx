@@ -40,7 +40,7 @@ function App() {
         <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />
         <Route path="/register" element={<PublicRoute><RegisterPage /></PublicRoute>} />
 
-        {/* Protected app routes — PrivateRoute renders Layout which uses Outlet */}
+        {/* Protected app routes: PrivateRoute renders Layout which uses Outlet */}
         <Route element={<PrivateRoute />}>
           <Route path="/dashboard" element={<ErrorBoundary><DashboardPage /></ErrorBoundary>} />
           <Route path="/workspace/:workspaceId" element={<ErrorBoundary><WorkspacePage /></ErrorBoundary>} />

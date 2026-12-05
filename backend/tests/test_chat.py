@@ -4,7 +4,7 @@ No DB, no Redis, and no Ollama required.
 """
 import os
 
-# Must be before any project imports — prevents SQLAlchemy from touching PostgreSQL.
+# Must be before any project imports: prevents SQLAlchemy from touching PostgreSQL.
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test.db")
 
 import pytest
@@ -42,7 +42,7 @@ class MockSearchResult:
 # ── TestContextBuilding ───────────────────────────────────────────────────────
 
 class TestContextBuilding:
-    """Tests for ContextRetriever helpers — no DB, no Ollama."""
+    """Tests for ContextRetriever helpers: no DB, no Ollama."""
 
     def _make_retriever(self):
         from ai.context_retrieval import ContextRetriever
@@ -140,7 +140,7 @@ class TestContextBuilding:
 # ── TestOllamaConfig ──────────────────────────────────────────────────────────
 
 class TestOllamaConfig:
-    """Tests for LLMConfig and OllamaLLMProvider — no Ollama connection needed."""
+    """Tests for LLMConfig and OllamaLLMProvider: no Ollama connection needed."""
 
     def test_llm_config_defaults(self):
         from ai.providers.ollama import LLMConfig

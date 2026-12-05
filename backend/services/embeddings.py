@@ -1,7 +1,7 @@
 """
 Embedding generation service using Ollama (local, only provider).
 
-Uses nomic-embed-text by default (768 dimensions) — fully local, no external APIs.
+Uses nomic-embed-text by default (768 dimensions): fully local, no external APIs.
 """
 import asyncio
 import time
@@ -203,7 +203,7 @@ class EmbeddingService:
     Ollama-only embedding service.
 
     Uses nomic-embed-text (768 dimensions) by default.
-    Fully local — no external API calls.
+    Fully local: no external API calls.
     """
 
     def __init__(self, config: Optional[EmbeddingConfig] = None):

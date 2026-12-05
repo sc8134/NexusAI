@@ -1,0 +1,202 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  packages: read
+
+env:
+  VERSION_FILE: VERSION
+
+jobs:
+  # ─── Version consistency check ───────────────────────────────────────────
+  version-check:
+    name: Version Consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Check VERSION file
+        run: |
+          VERSION=$(cat VERSION | tr -d '[:space:]')
+          TAG_VERSION=${GITHUB_REF_NAME#v}
+          if [ "$VERSION" != "$TAG_VERSION" ]; then
+            echo "VERSION file ($VERSION) doesn't match tag ($TAG_VERSION)"
+            exit 1
+          fi
+          echo "Version: $VERSION"
+      
+      - name: Check Python package version
+        run: |
+          cd services/desktop
+          PKG_VERSION=$(grep '^version =' pyproject.toml | cut -d'"' -f2)
+          if [ "$PKG_VERSION" != "$VERSION" ]; then
+            echo "pyproject.toml version ($PKG_VERSION) doesn't match VERSION file ($VERSION)"
+            exit 1
+          fi
+
+  # ─── Windows Build ───────────────────────────────────────────────────────
+  build-windows:
+    name: Build Windows
+    needs: version-check
+    runs-on: windows-latest
+    env:
+      WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+      WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip setuptools wheel
+          pip install pyinstaller pystray pillow win10toast pywin32 requests watchdog pywebview
+      
+      - name: Build
+        shell: pwsh
+        run: |
+          $signArgs = @()
+          if ($env:WINDOWS_CERT_PFX_BASE64) {
+            $certPath = "$env:RUNNER_TEMP\cert.pfx"
+            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+            $signArgs += "-Sign"
+            $signArgs += "-CertificatePath", $certPath
+            $signArgs += "-CertificatePassword", $env:WINDOWS_CERT_PASSWORD
+          }
+          .\infra\windows\build.ps1 @signArgs -OutputDir dist
+      
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: |
+            dist/NexusAI/
+            dist/installer/
+            dist/SHA256SUMS.txt
+          retention-days: 30
+
+  # ─── macOS Build ─────────────────────────────────────────────────────────
+  build-macos:
+    name: Build macOS
+    needs: version-check
+    runs-on: macos-latest
+    env:
+      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      NOTARY_PROFILE: ${{ secrets.NOTARY_PROFILE }}
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip setuptools wheel
+          pip install pyinstaller pystray pillow requests watchdog pywebview pyobjc-framework-Cocoa pyobjc-framework-LaunchServices
+          # Install create-dmg for DMG creation
+          brew install create-dmg
+      
+      - name: Build
+        run: |
+          chmod +x infra/macos/build.sh
+          ./infra/macos/build.sh
+      
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dist
+          path: |
+            dist/*.app
+            dist/*.dmg
+            dist/SHA256SUMS.txt
+          retention-days: 30
+
+  # ─── Linux Build ─────────────────────────────────────────────────────────
+  build-linux:
+    name: Build Linux
+    needs: version-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            python3.11 python3.11-venv python3.11-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf \
+            imagemagick \
+            appimagetool
+      
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip setuptools wheel
+          pip install pyinstaller pystray pillow requests watchdog pywebview pygobject
+      
+      - name: Build
+        run: |
+          chmod +x infra/linux/build.sh
+          ./infra/linux/build.sh
+      
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: |
+            dist/NexusAI/
+            dist/*.tar.gz
+            dist/*.AppImage
+            dist/SHA256SUMS.txt
+          retention-days: 30
+
+  # ─── Combine & Release ──────────────────────────────────────────────────
+  create-release:
+    name: Create GitHub Release
+    needs: [build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+      
+      - name: Combine checksums
+        run: |
+          cat dist/*/SHA256SUMS.txt > SHA256SUMS.txt || true
+          cat SHA256SUMS.txt
+      
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: NexusAI ${{ github.ref_name }}
+          body_path: CHANGELOG.md
+          draft: false
+          prerelease: false
+          files: |
+            dist/windows-dist/NexusAI/*
+            dist/windows-dist/installer/*
+            dist/macos-dist/*.app
+            dist/macos-dist/*.dmg
+            dist/linux-dist/NexusAI/*
+            dist/linux-dist/*.tar.gz
+            dist/linux-dist/*.AppImage
+            SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

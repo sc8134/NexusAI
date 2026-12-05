@@ -1,5 +1,5 @@
 """
-Knowledge Graph models — Phase 6.
+Knowledge Graph models: Phase 6.
 
 Stores extracted entities and their relationships across documents/workspaces.
 """
