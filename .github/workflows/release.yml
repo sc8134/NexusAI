@@ -17,27 +17,42 @@ jobs:
   version-check:
     name: Version Consistency
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.get-version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       
-      - name: Check VERSION file
+      - name: Get version from VERSION file
+        id: get-version
         run: |
-          VERSION=$(cat VERSION | tr -d '[:space:]')
+          # Read VERSION file, handle both LF and CRLF
+          VERSION=$(cat VERSION | tr -d '\r\n' | tr -d '[:space:]')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "VERSION file content: '$VERSION'"
+      
+      - name: Verify version matches tag
+        run: |
           TAG_VERSION=${GITHUB_REF_NAME#v}
+          VERSION=${{ steps.get-version.outputs.version }}
           if [ "$VERSION" != "$TAG_VERSION" ]; then
             echo "VERSION file ($VERSION) doesn't match tag ($TAG_VERSION)"
             exit 1
           fi
-          echo "Version: $VERSION"
+          echo "✅ Version matches: $VERSION"
       
       - name: Check Python package version
         run: |
           cd services/desktop
           PKG_VERSION=$(grep '^version =' pyproject.toml | cut -d'"' -f2)
+          VERSION=${{ steps.get-version.outputs.version }}
           if [ "$PKG_VERSION" != "$VERSION" ]; then
             echo "pyproject.toml version ($PKG_VERSION) doesn't match VERSION file ($VERSION)"
             exit 1
           fi
+          echo "✅ Python package version matches: $PKG_VERSION"
 
   # ─── Windows Build ───────────────────────────────────────────────────────
   build-windows:
@@ -49,6 +64,9 @@ jobs:
       WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -93,6 +111,9 @@ jobs:
       NOTARY_PROFILE: ${{ secrets.NOTARY_PROFILE }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -128,6 +149,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
       
       - name: Install system dependencies
         run: |
