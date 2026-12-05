@@ -8,8 +8,12 @@ import os
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).parent.parent.parent
-DESKTOP_DIR = Path(__file__).parent
+# When running from spec file, __file__ is not defined.
+# Use the current working directory or sys.argv[0] to find the repo root.
+# PyInstaller runs the spec from the directory where pyinstaller is invoked.
+SPEC_DIR = Path(os.path.dirname(os.path.abspath(sys.argv[0])))
+REPO_ROOT = SPEC_DIR.parent.parent
+DESKTOP_DIR = SPEC_DIR
 ASSETS_DIR = REPO_ROOT / "assets" / "brand"
 DESKTOP_ASSETS = DESKTOP_DIR / "nexus_desktop" / "assets"
 

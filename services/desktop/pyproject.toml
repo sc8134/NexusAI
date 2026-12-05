@@ -9,6 +9,7 @@ description = "NexusAI Desktop Companion - Local file sync and folder watching"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "Proprietary"}
+license-files = ["LICENSE"]
 authors = [
     {name = "NexusAI Team", email = "dev@nexusai.local"}
 ]
@@ -19,7 +20,6 @@ classifiers = [
     "Environment :: MacOS X",
     "Environment :: X11 Applications",
     "Intended Audience :: End Users/Desktop",
-    "License :: Other/Proprietary License",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: MacOS",
     "Operating System :: POSIX :: Linux",
