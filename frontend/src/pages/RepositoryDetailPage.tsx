@@ -360,8 +360,8 @@ export function RepositoryDetailPage() {
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-2">
-            <span className={`px-2 py-0.5 rounded text-xs ${getStatusColor(repo.status)}`}>
-              {repo.status}
+            <span className={`px-2 py-0.5 rounded text-xs ${getStatusColor(repo.status ?? '')}`}>
+              {repo.status ?? 'unknown'}
             </span>
             {repo.commit_hash && (
               <span className="font-mono text-xs text-muted-foreground">{repo.commit_hash.slice(0, 8)}</span>

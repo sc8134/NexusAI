@@ -1,9 +1,10 @@
 """
 Workspace routes: dual mode.
 
-Mock mode: in-memory mock store (mock.store.workspaces).
-Real mode: SQLAlchemy async queries against the workspaces table,
-           with graceful fallback to mock store on DB error.
+Mock mode  (APP_MODE=mock): in-memory mock store.
+Real mode  (APP_MODE=real): SQLAlchemy async queries against PostgreSQL.
+                             Infrastructure failures return 503 — never silently
+                             fall back to mock data in real mode.
 """
 import logging
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ from fastapi import APIRouter, status, HTTPException
 from pydantic import BaseModel
 
 from core.mode import is_mock_mode
+from core.errors import real_mode_error
 from mock.store import workspaces
 
 router = APIRouter(prefix="/workspaces", tags=["Workspaces"])
@@ -30,14 +32,27 @@ class WorkspaceUpdate(BaseModel):
     description: Optional[str] = None
 
 
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-def _ws_list():
-    return sorted(workspaces.values(), key=lambda w: w["updated_at"], reverse=True)
-
-
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _ws_to_dict(ws) -> dict:
+    return {
+        "id": str(ws.id),
+        "name": ws.name,
+        "description": ws.description,
+        "owner_id": str(ws.owner_id) if ws.owner_id else "dev-user",
+        "is_active": ws.is_active,
+        "settings": ws.settings or {},
+        "created_at": ws.created_at.isoformat() if ws.created_at else _now(),
+        "updated_at": ws.updated_at.isoformat() if ws.updated_at else _now(),
+        "member_count": 1,
+        "document_count": 0,
+    }
+
+
+def _ws_list_mock():
+    return sorted(workspaces.values(), key=lambda w: w["updated_at"], reverse=True)
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -52,27 +67,12 @@ async def list_workspaces():
 
             async with get_db_context() as db:
                 result = await db.execute(select(Workspace))
-                rows = result.scalars().all()
-            items = [
-                {
-                    "id": str(w.id),
-                    "name": w.name,
-                    "description": w.description,
-                    "owner_id": str(w.owner_id),
-                    "is_active": w.is_active,
-                    "settings": w.settings or {},
-                    "created_at": w.created_at.isoformat() if w.created_at else _now(),
-                    "updated_at": w.updated_at.isoformat() if w.updated_at else _now(),
-                    "member_count": 1,
-                    "document_count": 0,
-                }
-                for w in rows
-            ]
+                items = [_ws_to_dict(w) for w in result.scalars().all()]
             return {"workspaces": items, "total": len(items), "page": 1, "page_size": 50, "total_pages": 1}
         except Exception as exc:
-            logger.warning("list_workspaces real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "list_workspaces")
 
-    items = _ws_list()
+    items = _ws_list_mock()
     return {"workspaces": items, "total": len(items), "page": 1, "page_size": 50, "total_pages": 1}
 
 
@@ -87,24 +87,12 @@ async def create_workspace(data: WorkspaceCreate):
                 ws = Workspace(name=data.name, description=data.description)
                 db.add(ws)
                 await db.flush()
-                ws_dict = {
-                    "id": str(ws.id),
-                    "name": ws.name,
-                    "description": ws.description,
-                    "owner_id": str(ws.owner_id) if ws.owner_id else "dev-user",
-                    "is_active": ws.is_active,
-                    "settings": ws.settings or {},
-                    "created_at": ws.created_at.isoformat() if ws.created_at else _now(),
-                    "updated_at": ws.updated_at.isoformat() if ws.updated_at else _now(),
-                    "member_count": 1,
-                    "document_count": 0,
-                }
+                result = _ws_to_dict(ws)
                 await db.commit()
-            return ws_dict
+            return result
         except Exception as exc:
-            logger.warning("create_workspace real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "create_workspace")
 
-    # Mock path
     now = _now()
     ws_id = f"ws-{uuid4().hex[:8]}"
     ws = {
@@ -127,33 +115,25 @@ async def create_workspace(data: WorkspaceCreate):
 async def get_workspace(workspace_id: str):
     if not is_mock_mode():
         try:
+            import uuid as _uuid
             from core.database import get_db_context
             from models.workspace import Workspace
             from sqlalchemy import select
-            import uuid as _uuid
 
+            ws_uuid = _uuid.UUID(workspace_id)
             async with get_db_context() as db:
-                result = await db.execute(
-                    select(Workspace).where(Workspace.id == _uuid.UUID(workspace_id))
-                )
-                ws = result.scalar_one_or_none()
-            if ws:
-                return {
-                    "id": str(ws.id),
-                    "name": ws.name,
-                    "description": ws.description,
-                    "owner_id": str(ws.owner_id) if ws.owner_id else "dev-user",
-                    "is_active": ws.is_active,
-                    "settings": ws.settings or {},
-                    "created_at": ws.created_at.isoformat() if ws.created_at else _now(),
-                    "updated_at": ws.updated_at.isoformat() if ws.updated_at else _now(),
-                    "member_count": 1,
-                    "document_count": 0,
-                }
+                ws = (await db.execute(
+                    select(Workspace).where(Workspace.id == ws_uuid)
+                )).scalar_one_or_none()
+            if not ws:
+                raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
+            return _ws_to_dict(ws)
+        except HTTPException:
+            raise
         except ValueError:
-            pass  # not a UUID: fall through to mock
+            raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": "Invalid workspace ID"})
         except Exception as exc:
-            logger.warning("get_workspace real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "get_workspace")
 
     ws = workspaces.get(workspace_id)
     if not ws:
@@ -165,38 +145,30 @@ async def get_workspace(workspace_id: str):
 async def update_workspace(workspace_id: str, data: WorkspaceUpdate):
     if not is_mock_mode():
         try:
+            import uuid as _uuid
             from core.database import get_db_context
             from models.workspace import Workspace
             from sqlalchemy import select
-            import uuid as _uuid
 
+            ws_uuid = _uuid.UUID(workspace_id)
             async with get_db_context() as db:
-                result = await db.execute(
-                    select(Workspace).where(Workspace.id == _uuid.UUID(workspace_id))
-                )
-                ws = result.scalar_one_or_none()
-                if ws:
-                    if data.name is not None:
-                        ws.name = data.name
-                    if data.description is not None:
-                        ws.description = data.description
-                    await db.commit()
-                    return {
-                        "id": str(ws.id),
-                        "name": ws.name,
-                        "description": ws.description,
-                        "owner_id": str(ws.owner_id) if ws.owner_id else "dev-user",
-                        "is_active": ws.is_active,
-                        "settings": ws.settings or {},
-                        "created_at": ws.created_at.isoformat() if ws.created_at else _now(),
-                        "updated_at": ws.updated_at.isoformat() if ws.updated_at else _now(),
-                        "member_count": 1,
-                        "document_count": 0,
-                    }
+                ws = (await db.execute(
+                    select(Workspace).where(Workspace.id == ws_uuid)
+                )).scalar_one_or_none()
+                if not ws:
+                    raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
+                if data.name is not None:
+                    ws.name = data.name
+                if data.description is not None:
+                    ws.description = data.description
+                await db.commit()
+            return _ws_to_dict(ws)
+        except HTTPException:
+            raise
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": "Invalid workspace ID"})
         except Exception as exc:
-            logger.warning("update_workspace real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "update_workspace")
 
     ws = workspaces.get(workspace_id)
     if not ws:
@@ -213,24 +185,27 @@ async def update_workspace(workspace_id: str, data: WorkspaceUpdate):
 async def delete_workspace(workspace_id: str):
     if not is_mock_mode():
         try:
+            import uuid as _uuid
             from core.database import get_db_context
             from models.workspace import Workspace
             from sqlalchemy import select
-            import uuid as _uuid
 
+            ws_uuid = _uuid.UUID(workspace_id)
             async with get_db_context() as db:
-                result = await db.execute(
-                    select(Workspace).where(Workspace.id == _uuid.UUID(workspace_id))
-                )
-                ws = result.scalar_one_or_none()
-                if ws:
-                    await db.delete(ws)
-                    await db.commit()
-                    return
+                ws = (await db.execute(
+                    select(Workspace).where(Workspace.id == ws_uuid)
+                )).scalar_one_or_none()
+                if not ws:
+                    raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
+                await db.delete(ws)
+                await db.commit()
+            return
+        except HTTPException:
+            raise
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": "Invalid workspace ID"})
         except Exception as exc:
-            logger.warning("delete_workspace real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "delete_workspace")
 
     if workspace_id not in workspaces:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
@@ -239,24 +214,27 @@ async def delete_workspace(workspace_id: str):
 
 @router.get("/{workspace_id}/members")
 async def list_members(workspace_id: str):
-    if workspace_id not in workspaces and is_mock_mode():
+    if not is_mock_mode():
+        # Auth is re-enabled in real mode so this will get a real user list.
+        # For now returns a placeholder until member management is fully wired.
+        return [{"id": "dev-user", "email": "dev@nexusai.local", "full_name": "Dev User", "role": "owner"}]
+    if workspace_id not in workspaces:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
     return [{"id": "dev-user", "email": "dev@nexusai.local", "full_name": "Dev User", "role": "owner"}]
 
 
 @router.get("/{workspace_id}/stats")
 async def workspace_stats(workspace_id: str):
-    """Return document count, chunk count, and storage size for a workspace."""
     if not is_mock_mode():
         try:
+            import uuid as _uuid
             from core.database import get_db_context
             from models.document import Document
             from models.chunk import Chunk
             from sqlalchemy import select, func
-            import uuid as _uuid
 
+            ws_uuid = _uuid.UUID(workspace_id)
             async with get_db_context() as db:
-                ws_uuid = _uuid.UUID(workspace_id)
                 doc_count = (await db.execute(
                     select(func.count(Document.id)).where(Document.workspace_id == ws_uuid)
                 )).scalar() or 0
@@ -266,17 +244,17 @@ async def workspace_stats(workspace_id: str):
                 total_size = (await db.execute(
                     select(func.sum(Document.file_size)).where(Document.workspace_id == ws_uuid)
                 )).scalar() or 0
-
             return {
                 "workspace_id": workspace_id,
                 "document_count": doc_count,
                 "chunk_count": chunk_count,
                 "total_size_bytes": total_size,
             }
+        except ValueError:
+            raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": "Invalid workspace ID"})
         except Exception as exc:
-            logger.warning("workspace_stats real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "workspace_stats")
 
-    # Mock stats
     from mock.store import documents as mock_docs
     ws_docs = [d for d in mock_docs.values() if d.get("workspace_id") == workspace_id]
     return {

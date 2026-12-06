@@ -209,7 +209,7 @@ export function DesktopPage() {
             </div>
           ) : (
             <div className="divide-y divide-border">
-              {filteredClients.map((client: DesktopClient) => (
+              {filteredClients.map((client) => (
                 <div
                   key={client.id}
                   className="p-4 hover:bg-accent/50 transition-colors cursor-pointer flex items-center justify-between"

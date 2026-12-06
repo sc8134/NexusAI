@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { desktopApi } from '../services/api'
+import type { WatchedFolder, SyncItem } from '../types'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../components/ui/Card'
@@ -35,7 +36,7 @@ import {
 } from 'lucide-react'
 import { formatDistanceToNow, format } from 'date-fns'
 
-interface WatchedFolder {
+interface LocalWatchedFolder {
   id: string
   client_id: string
   workspace_id: string | null
@@ -54,7 +55,7 @@ interface WatchedFolder {
   updated_at: string
 }
 
-interface SyncItem {
+interface LocalSyncItem {
   id: string
   client_id: string
   watched_folder_id: string | null
@@ -89,7 +90,7 @@ interface WatchEvent {
   created_at: string
 }
 
-interface DesktopClient {
+interface LocalDesktopClient {
   id: string
   user_id: string
   name: string
@@ -529,8 +530,8 @@ export function DesktopDetailPage() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {folders.map((folder: WatchedFolder) => (
-                    <FolderRow key={folder.id} folder={folder} onScan={() => handleScan(folder.id)} onDelete={() => handleDeleteFolder(folder.id, folder.name)} />
+                  {folders.map((folder) => (
+                    <FolderRow key={folder.id} folder={folder} onScan={() => handleScan(folder.id)} onDelete={() => handleDeleteFolder(folder.id, folder.name ?? '')} />
                   ))}
                 </div>
               )}
@@ -569,7 +570,7 @@ export function DesktopDetailPage() {
                 <div className="text-center py-12 text-muted-foreground">No sync items found</div>
               ) : (
                 <div className="space-y-2 max-h-[600px] overflow-y-auto">
-                  {syncItems.map((item: SyncItem) => (
+                  {syncItems.map((item) => (
                     <SyncItemRow key={item.id} item={item} onDelete={() => handleDeleteSyncItem(item.id)} />
                   ))}
                 </div>

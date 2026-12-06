@@ -112,8 +112,8 @@ export function ChatPanel({ workspaceId, initialConversationId }: ChatProps) {
   const convTitle: string = convData?.conversation?.title || 'Loading...'
 
   useEffect(() => {
-    if (modelsData?.data?.recommended_models) {
-      setAvailableModels(modelsData.data.recommended_models)
+    if (modelsData?.data?.models) {
+      setAvailableModels(modelsData.data.models)
     }
   }, [modelsData])
 

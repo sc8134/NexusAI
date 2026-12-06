@@ -145,6 +145,7 @@ export interface ChatRequest {
   max_context_chunks?: number;
   temperature?: number;
   max_tokens?: number;
+  search_type?: string;
 }
 
 /**
@@ -164,16 +165,78 @@ export interface ChatResponse {
 }
 
 /**
- * Generic paginated response wrapper
+ * Generic paginated response wrapper.
+ * Note: backend routes use the specific list key (workspaces, documents, etc.)
+ * rather than a generic "items" field.
  */
 export interface PaginatedResponse<T> {
-  items: T[];
+  items?: T[];
   total: number;
   page: number;
   page_size: number;
   total_pages: number;
-  has_next: boolean;
-  has_prev: boolean;
+  has_next?: boolean;
+  has_prev?: boolean;
+  // Named list keys used by specific routes
+  workspaces?: T[];
+  documents?: T[];
+  conversations?: T[];
+  repositories?: T[];
+  clients?: T[];
+  folders?: T[];
+  sync_items?: T[];
+}
+
+// ============================================================================
+// Specific list response types (match actual backend response shapes)
+// ============================================================================
+
+export interface WorkspaceListResponse {
+  workspaces: Workspace[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface DocumentListResponse {
+  documents: Document[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ConversationListResponse {
+  conversations: Conversation[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface RepositoryListResponse {
+  repositories: Repository[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface DesktopClientListResponse {
+  clients: DesktopClient[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface WatchedFolderListResponse {
+  folders: WatchedFolder[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
 }
 
 /**
@@ -229,7 +292,35 @@ export interface SearchRequest {
 }
 
 /**
- * Search result item
+ * Single search result item
+ */
+export interface SearchResultItem {
+  chunk_id: string;
+  document_id: string;
+  document_filename: string;
+  content: string;
+  chunk_index: number;
+  token_count: number;
+  score: number;
+  search_type: string;
+  rank: number;
+  metadata: Record<string, unknown>;
+}
+
+/**
+ * Search response envelope
+ */
+export interface SearchResponse {
+  results: SearchResultItem[];
+  total_found: number;
+  query: string;
+  search_type: string;
+  latency_ms: number;
+  embedding_latency_ms: number;
+}
+
+/**
+ * Search result item (kept for backwards compat)
  */
 export interface SearchResult {
   id: string;
@@ -250,12 +341,21 @@ export interface Repository {
   description: string | null;
   local_path: string | null;
   remote_url: string | null;
+  source_url?: string | null;
+  repository_type?: string;
   default_branch: string;
+  status?: string;
+  commit_hash?: string | null;
+  error_message?: string | null;
   language_stats: Record<string, { files: number; lines: number; percentage: number }>;
-  is_active: boolean;
+  metadata?: Record<string, unknown>;
+  is_active?: boolean;
+  file_count?: number;
+  total_lines?: number;
   created_at: string;
   updated_at: string;
-  analyzed_at: string | null;
+  analyzed_at?: string | null;
+  indexed_at?: string | null;
 }
 
 /**
@@ -304,13 +404,17 @@ export interface Entity {
  */
 export interface DesktopClient {
   id: string;
+  user_id?: string;
   name: string;
   platform: string;
   client_version: string;
   platform_version: string | null;
   status: string;
-  last_heartbeat_at: string | null;
+  last_heartbeat_at?: string | null;
+  last_seen?: string | null;
+  last_sync?: string | null;
   config: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }
@@ -322,13 +426,16 @@ export interface WatchedFolder {
   id: string;
   client_id: string;
   path: string;
-  name: string | null;
+  name: string;
   recursive: boolean;
   workspace_id: string | null;
   include_patterns: string[];
   exclude_patterns: string[];
   max_file_size: number | null;
   is_active: boolean;
+  last_scan: string | null;
+  file_count: number;
+  total_size: number;
   config: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -343,15 +450,18 @@ export interface SyncItem {
   watched_folder_id: string;
   workspace_id: string | null;
   local_path: string;
+  relative_path: string;
   remote_path: string | null;
   status: string;
   content_hash: string | null;
-  size: number | null;
+  size: number;
   mime_type: string | null;
   last_modified_local: string | null;
   last_modified_remote: string | null;
+  last_sync_attempt: string | null;
   error_message: string | null;
   retry_count: number;
+  metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }

@@ -105,7 +105,7 @@ export function RepositoriesPage() {
   }
 
   const repositories = reposData?.data?.repositories || []
-  const filteredRepos = repositories.filter((repo: Repository) => {
+  const filteredRepos = repositories.filter((repo) => {
     const matchesSearch = repo.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       repo.description?.toLowerCase().includes(searchQuery.toLowerCase())
     const matchesStatus = !filterStatus || repo.status === filterStatus
@@ -294,7 +294,7 @@ export function RepositoriesPage() {
             </div>
           ) : (
             <div className="divide-y divide-border">
-              {filteredRepos.map((repo: Repository) => (
+              {filteredRepos.map((repo) => (
                 <div
                   key={repo.id}
                   className="p-4 hover:bg-accent/50 transition-colors cursor-pointer flex items-center justify-between"
@@ -302,13 +302,13 @@ export function RepositoriesPage() {
                 >
                   <div className="flex items-center gap-4 min-w-0">
                     <div className="p-2 bg-primary/10 rounded-lg flex-shrink-0">
-                      {getTypeIcon(repo.repository_type)}
+                      {getTypeIcon(repo.repository_type ?? '')}
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <h3 className="font-medium truncate">{repo.name}</h3>
-                        <span className={`px-2 py-0.5 rounded text-xs ${getStatusColor(repo.status)}`}>
-                          {repo.status}
+                        <span className={`px-2 py-0.5 rounded text-xs ${getStatusColor(repo.status ?? '')}`}>
+                          {repo.status ?? 'unknown'}
                         </span>
                       </div>
                       {repo.description && (
@@ -316,7 +316,7 @@ export function RepositoriesPage() {
                       )}
                       <div className="flex items-center gap-4 text-xs text-muted-foreground mt-1">
                         <span>{repo.file_count} files</span>
-                        <span>{repo.total_lines.toLocaleString()} lines</span>
+                        <span>{(repo.total_lines ?? 0).toLocaleString()} lines</span>
                         {repo.commit_hash && <span>{repo.commit_hash.slice(0, 8)}</span>}
                         <span>{formatDistanceToNow(new Date(repo.updated_at), { addSuffix: true })}</span>
                       </div>

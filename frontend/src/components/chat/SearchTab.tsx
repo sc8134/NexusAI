@@ -104,7 +104,7 @@ export function SearchTab({ workspaceId }: SearchTabProps) {
     )
   }
 
-  const results = searchMutation.data?.data
+  const results: SearchResponse | undefined = searchMutation.data?.data
 
   return (
     <div className="space-y-4">

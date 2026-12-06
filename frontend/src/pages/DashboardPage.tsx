@@ -101,7 +101,7 @@ export function DashboardPage() {
     )
   }
 
-  const workspaces = workspacesData?.data?.workspaces || workspacesData?.data?.items || []
+  const workspaces = workspacesData?.data?.workspaces || []
   const stats = statsData?.data
 
   return (

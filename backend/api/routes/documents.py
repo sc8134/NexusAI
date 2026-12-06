@@ -13,6 +13,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, status, HTTPException, UploadFile, File, Form, Query
 
 from core.mode import is_mock_mode
+from core.errors import real_mode_error
 from mock.store import documents, workspaces
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
@@ -44,9 +45,9 @@ async def list_documents(workspace_id: str = Query(...)):
             items = [_doc_to_dict(d) for d in rows]
             return {"documents": items, "total": len(items), "page": 1, "page_size": 50, "total_pages": 1}
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": "Invalid workspace ID"})
         except Exception as exc:
-            logger.warning("list_documents real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "list_documents")
 
     if workspace_id not in workspaces:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Workspace not found"})
@@ -123,8 +124,10 @@ async def upload_document(
             background_tasks.add_task(_process_document_background, doc_id, workspace_id)
 
             return {"id": doc_id, "filename": file.filename, "status": "pending", "message": "Document uploaded: processing started."}
+        except HTTPException:
+            raise
         except Exception as exc:
-            logger.warning("upload_document real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "upload_document")
 
     # Mock path
     now = _now()
@@ -170,9 +173,9 @@ async def get_document(document_id: str):
             if doc:
                 return _doc_to_dict(doc)
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": "Invalid document ID"})
         except Exception as exc:
-            logger.warning("get_document real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "get_document")
 
     doc = documents.get(document_id)
     if not doc:
@@ -198,7 +201,7 @@ async def get_document_status(document_id: str):
             if db_doc:
                 doc_data = _doc_to_dict(db_doc)
         except Exception as exc:
-            logger.warning("get_document_status real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "get_document_status")
 
     if doc_data is None:
         doc_data = documents.get(document_id)
@@ -250,9 +253,9 @@ async def delete_document(document_id: str):
                     await db.commit()
                     return
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": "Invalid document ID"})
         except Exception as exc:
-            logger.warning("delete_document real-mode error, using mock: %s", exc)
+            raise real_mode_error(exc, "delete_document")
 
     doc = documents.get(document_id)
     if not doc:

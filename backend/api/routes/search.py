@@ -12,6 +12,7 @@ from fastapi import APIRouter, Query, HTTPException
 from pydantic import BaseModel
 
 from core.mode import is_mock_mode
+from core.errors import real_mode_error
 from mock.store import MOCK_SEARCH_RESULTS, workspaces
 
 router = APIRouter(prefix="/search", tags=["Search"])
@@ -73,7 +74,7 @@ async def search(workspace_id: str = Query(...), request: SearchRequest = ...):
                 "embedding_latency_ms": 0.0,
             }
         except Exception as exc:
-            logger.warning("search real-mode error, falling back to mock: %s", exc)
+            raise real_mode_error(exc, "search")
 
     # Mock path
     results = MOCK_SEARCH_RESULTS[: request.limit]

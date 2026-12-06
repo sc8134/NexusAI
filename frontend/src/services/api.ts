@@ -18,9 +18,8 @@ import type {
   Message,
   ChatRequest,
   ChatResponse,
-  PaginatedResponse,
   SearchRequest,
-  SearchResult,
+  SearchResponse,
   Repository,
   KnowledgeGraphData,
   Entity,
@@ -28,6 +27,12 @@ import type {
   WatchedFolder,
   SyncItem,
   ApiError,
+  WorkspaceListResponse,
+  DocumentListResponse,
+  ConversationListResponse,
+  RepositoryListResponse,
+  DesktopClientListResponse,
+  WatchedFolderListResponse,
 } from "../types";
 
 const API_URL = import.meta.env.VITE_API_URL || "/api/v1";
@@ -130,7 +135,7 @@ export const workspaceApi = {
    * List workspaces with pagination
    */
   list: (page = 1, pageSize = 20) =>
-    api.get<PaginatedResponse<Workspace>>("/workspaces", {
+    api.get<WorkspaceListResponse>("/workspaces", {
       params: { page, page_size: pageSize },
     }),
 
@@ -182,7 +187,7 @@ export const documentApi = {
    * List documents in a workspace with pagination
    */
   list: (workspaceId: string, page = 1, pageSize = 20) =>
-    api.get<PaginatedResponse<Document>>("/documents", {
+    api.get<DocumentListResponse>("/documents", {
       params: { workspace_id: workspaceId, page, page_size: pageSize },
     }),
 
@@ -295,7 +300,7 @@ export const chatApi = {
   /**
    * List available Ollama models
    */
-  listModels: () => api.get<string[]>("/chat/models"),
+  listModels: () => api.get<{ models: string[]; provider: string; healthy: boolean; note?: string }>("/chat/models"),
 
   /**
    * Switch active Ollama model
@@ -318,7 +323,7 @@ export const conversationApi = {
    * List conversations in a workspace with pagination
    */
   list: (workspaceId: string, page = 1, pageSize = 20) =>
-    api.get<PaginatedResponse<Conversation>>("/chat/conversations", {
+    api.get<ConversationListResponse>("/chat/conversations", {
       params: { workspace_id: workspaceId, page, page_size: pageSize },
     }),
 
@@ -331,7 +336,8 @@ export const conversationApi = {
   /**
    * Get conversation with messages
    */
-  get: (id: string) => api.get<Conversation & { messages: Message[] }>(`/chat/conversations/${id}`),
+  get: (id: string) =>
+    api.get<{ conversation: Conversation; messages: Message[] }>(`/chat/conversations/${id}`),
 
   /**
    * Update conversation title
@@ -353,13 +359,13 @@ export const searchApi = {
   /**
    * Perform semantic, keyword, or hybrid search
    */
-  search: (data: SearchRequest) => api.post<SearchResult[]>("/search", data),
+  search: (data: SearchRequest) => api.post<SearchResponse>("/search", data),
 
   /**
    * List documents (alias for documentApi.list)
    */
   list: (workspaceId: string, page = 1, pageSize = 20) =>
-    api.get<PaginatedResponse<Document>>("/documents", {
+    api.get<DocumentListResponse>("/documents", {
       params: { workspace_id: workspaceId, page, page_size: pageSize },
     }),
 };
@@ -373,7 +379,7 @@ export const repositoryApi = {
    * List repositories with pagination
    */
   list: (page = 1, pageSize = 50) =>
-    api.get<PaginatedResponse<Repository>>("/repositories", {
+    api.get<RepositoryListResponse>("/repositories", {
       params: { page, page_size: pageSize },
     }),
 
@@ -414,9 +420,15 @@ export const repositoryApi = {
    * Get repository language statistics
    */
   getStats: (id: string) =>
-    api.get<Record<string, { files: number; lines: number; percentage: number }>>(
-      `/repositories/${id}/stats`
-    ),
+    api.get<{
+      total_files: number;
+      total_lines: number;
+      total_symbols: number;
+      total_references: number;
+      complexity_score: number;
+      documentation_coverage: number;
+      languages: Array<{ language: string; files: number; lines: number; percentage: number }>;
+    }>(`/repositories/${id}/stats`),
 
   /**
    * Get repository file tree
@@ -492,7 +504,7 @@ export const desktopApi = {
    * List registered desktop clients
    */
   listClients: (page = 1, pageSize = 50) =>
-    api.get<PaginatedResponse<DesktopClient>>("/desktop/clients", {
+    api.get<DesktopClientListResponse>("/desktop/clients", {
       params: { page, page_size: pageSize },
     }),
 
@@ -541,7 +553,7 @@ export const desktopApi = {
    * List watched folders for a client
    */
   listFolders: (clientId: string, page = 1, pageSize = 50) =>
-    api.get<PaginatedResponse<WatchedFolder>>(`/desktop/clients/${clientId}/folders`, {
+    api.get<WatchedFolderListResponse>(`/desktop/clients/${clientId}/folders`, {
       params: { page, page_size: pageSize },
     }),
 
@@ -600,7 +612,7 @@ export const desktopApi = {
     workspace_id?: string;
     page?: number;
     page_size?: number;
-  }) => api.get<PaginatedResponse<SyncItem>>(`/desktop/clients/${clientId}/sync-items`, { params }),
+  }) => api.get<{ items: SyncItem[]; total: number; page: number; page_size: number; total_pages: number }>(`/desktop/clients/${clientId}/sync-items`, { params }),
 
   /**
    * Get sync item by ID
