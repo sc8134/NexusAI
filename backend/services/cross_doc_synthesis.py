@@ -703,8 +703,25 @@ Answer with inline citations."""
         )
 
         async for chunk in self.llm_service.stream_chat(messages, llm_config):
-            yield {"content": chunk.content, "done": chunk.done}
+            yield {
+                "content": chunk.content,
+                "done": chunk.done,
+                "question_type": question_type.value if not chunk.done else None,
+                "synthesis_method": "llm_stream" if not chunk.done else None,
+            }
             if chunk.done:
+                # Final chunk: include citations
+                yield {
+                    "content": "",
+                    "done": True,
+                    "citations": [
+                        {"type": "entity", "name": p.entity_name, "entity_type": p.entity_type}
+                        for p in evidence if p.source_type == "entity" and p.entity_name
+                    ] + [
+                        {"type": "document", "document": p.document_name, "chunk_index": p.chunk_index}
+                        for p in evidence if p.source_type == "chunk"
+                    ],
+                }
                 break
 
 

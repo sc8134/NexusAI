@@ -48,7 +48,6 @@ class Document(Base):
         Index("ix_documents_workspace_id", "workspace_id"),
         Index("ix_documents_status", "status"),
         Index("ix_documents_created_at", "created_at"),
-        Index("ix_documents_file_hash", "file_hash"),
     )
     
     id: Mapped[UUID] = mapped_column(

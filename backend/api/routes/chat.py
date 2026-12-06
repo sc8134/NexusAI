@@ -379,14 +379,18 @@ async def chat_stream(request: ChatRequest):
                 ):
                     if chunk.get("content"):
                         full_reply += chunk["content"]
-                        payload = json.dumps({"content": chunk["content"], "done": chunk.get("done", False)})
+                        payload = json.dumps({
+                            "content": chunk["content"],
+                            "done": chunk.get("done", False),
+                            "question_type": chunk.get("question_type"),
+                            "synthesis_method": chunk.get("synthesis_method"),
+                        })
                         yield f"data: {payload}\n\n"
                     if chunk.get("done"):
                         citations = chunk.get("citations", [])
+                        question_type = chunk.get("question_type", "multi_source")
+                        synthesis_method = chunk.get("synthesis_method", "llm_stream")
                         break
-
-                question_type = "multi_source"  # Will be set by service
-                synthesis_method = "llm_stream"
 
         except (ValueError, ImportError):
             # Fallback to simple streaming
