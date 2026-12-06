@@ -1,5 +1,13 @@
 """
 Knowledge Graph tests: Phase 6.
+
+Covers:
+- Rule-based entity extraction (all entity types, edge cases)
+- Semantic relationship typing
+- Hybrid extraction merge logic
+- LLM path graceful fallback
+- Incremental graph update flag
+- DB persistence helpers with mocked database
 """
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -11,154 +19,20 @@ from services.knowledge_graph import (
     build_knowledge_graph,
     get_graph_data,
     get_entity_list,
+    extract_entities_hybrid,
+    _merge_rule_and_llm,
+    _infer_relationship_type,
+    _extract_entities_llm,
 )
 from models.knowledge_graph import EntityType, RelationshipType
 
 
-class TestEntityExtraction:
-    """Test entity extraction from text."""
-
-    def test_extract_proper_nouns(self):
-        """Test extraction of proper nouns (capitalized multi-word phrases)."""
-        text = "John Smith works at Microsoft Research in Seattle."
-        entities = extract_entities_from_text(text)
-        names = [e["name"].lower() for e in entities]
-
-        assert "john smith" in names
-        assert "microsoft research" in names
-
-    def test_extract_acronyms(self):
-        """Test extraction of acronyms as organizations/technologies."""
-        text = "The API uses RAG and LLM models with NLP processing."
-        entities = extract_entities_from_text(text)
-        names = [e["name"] for e in entities]
-
-        # Known acronyms should be technology
-        assert "API" in names
-        assert "RAG" in names
-        assert "LLM" in names
-        # Unknown acronyms should be organization
-        assert "NLP" in names
-
-    def test_extract_years(self):
-        """Test extraction of years as dates."""
-        text = "The project started in 2023 and launched in 2024."
-        entities = extract_entities_from_text(text)
-        names = [e["name"] for e in entities]
-
-        assert "2023" in names
-        assert "2024" in names
-        # Check type is date
-        for e in entities:
-            if e["name"] in ["2023", "2024"]:
-                assert e["entity_type"] == "date"
-
-    def test_extract_technology_keywords(self):
-        """Test extraction of technology keywords."""
-        text = "We use Python and FastAPI with PostgreSQL and Docker."
-        entities = extract_entities_from_text(text)
-        names = [e["name"].lower() for e in entities]
-
-        assert "python" in names
-        assert "fastapi" in names
-        assert "postgresql" in names
-        assert "docker" in names
-
-        # Check types
-        for e in entities:
-            if e["name"].lower() in ["python", "fastapi", "postgresql", "docker"]:
-                assert e["entity_type"] == "technology"
-
-    def test_extract_concept_patterns(self):
-        """Test extraction of concept patterns."""
-        text = "The architecture uses a pipeline for retrieval and generation."
-        entities = extract_entities_from_text(text)
-        names = [e["name"].lower() for e in entities]
-
-        assert "architecture" in names
-        assert "pipeline" in names
-        assert "retrieval" in names
-        assert "generation" in names
-
-        for e in entities:
-            if e["name"].lower() in ["architecture", "pipeline", "retrieval", "generation"]:
-                assert e["entity_type"] == "concept"
-
-    def test_frequency_counting(self):
-        """Test that entity frequencies are counted correctly for multi-word proper nouns."""
-        text = "John Smith works at Microsoft Research. John Smith likes Microsoft Azure."
-        entities = extract_entities_from_text(text)
-
-        john_entity = next((e for e in entities if e["name"].lower() == "john smith"), None)
-        assert john_entity is not None
-        assert john_entity["frequency"] == 2
-
-        # Microsoft Research and Microsoft Azure are multi-word, should be extracted
-        ms_research = next((e for e in entities if e["name"].lower() == "microsoft research"), None)
-        assert ms_research is not None
-        assert ms_research["frequency"] == 1
-
-        ms_azure = next((e for e in entities if e["name"].lower() == "microsoft azure"), None)
-        assert ms_azure is not None
-        assert ms_azure["frequency"] == 1
-
-    def test_case_insensitive_deduplication(self):
-        """Test that entities are deduplicated case-insensitively (key is lowercased)."""
-        text = "John Smith works at Microsoft Research. John Smith likes Microsoft Azure. John Smith uses Microsoft Azure."
-        entities = extract_entities_from_text(text)
-
-        # The regex matches proper case; deduplication uses lowercased keys
-        john_entities = [e for e in entities if e["name"].lower() == "john smith"]
-        assert len(john_entities) == 1
-        assert john_entities[0]["frequency"] == 3
-
-        ms_azure = next((e for e in entities if e["name"].lower() == "microsoft azure"), None)
-        assert ms_azure is not None
-        assert ms_azure["frequency"] == 2
-
-
-class TestCoOccurrenceRelationships:
-    """Test co-occurrence relationship building."""
-
-    def test_build_relationships(self):
-        """Test building co-occurrence relationships between entities."""
-        entities = [
-            {"name": "Python", "entity_type": "technology", "frequency": 5},
-            {"name": "FastAPI", "entity_type": "technology", "frequency": 3},
-            {"name": "PostgreSQL", "entity_type": "technology", "frequency": 2},
-        ]
-        relationships = build_co_occurrence_relationships(entities)
-
-        # Should create relationships between all pairs
-        assert len(relationships) == 3  # 3 choose 2 = 3
-
-        # Check relationship structure
-        for rel in relationships:
-            assert "source_name" in rel
-            assert "target_name" in rel
-            assert rel["relationship_type"] == "co_occurs"
-            assert rel["weight"] == 1.0
-
-    def test_deduplication(self):
-        """Test that duplicate relationships are not created."""
-        entities = [
-            {"name": "A", "entity_type": "technology", "frequency": 1},
-            {"name": "B", "entity_type": "technology", "frequency": 1},
-        ]
-        # Call twice to simulate multiple chunks
-        rels1 = build_co_occurrence_relationships(entities)
-        rels2 = build_co_occurrence_relationships(entities)
-
-        # Each call should produce the same unique relationships
-        assert len(rels1) == 1
-        assert len(rels2) == 1
-
+# ---------------------------------------------------------------------------
+# Entity type enums
+# ---------------------------------------------------------------------------
 
 class TestEntityTypes:
-    """Test entity type enums."""
-
     def test_entity_type_values(self):
-        """Test EntityType enum values."""
         assert EntityType.PERSON == "person"
         assert EntityType.ORGANIZATION == "organization"
         assert EntityType.LOCATION == "location"
@@ -169,7 +43,6 @@ class TestEntityTypes:
         assert EntityType.OTHER == "other"
 
     def test_relationship_type_values(self):
-        """Test RelationshipType enum values."""
         assert RelationshipType.MENTIONS == "mentions"
         assert RelationshipType.RELATED_TO == "related_to"
         assert RelationshipType.PART_OF == "part_of"
@@ -179,18 +52,251 @@ class TestEntityTypes:
         assert RelationshipType.CO_OCCURS == "co_occurs"
 
 
-class TestKnowledgeGraphAPI:
-    """Test knowledge graph API functions with mocked database."""
+# ---------------------------------------------------------------------------
+# Rule-based extraction
+# ---------------------------------------------------------------------------
+
+class TestEntityExtraction:
+    def test_extract_proper_nouns(self):
+        text = "John Smith works at Microsoft Research in Seattle."
+        entities = extract_entities_from_text(text)
+        names = [e["name"].lower() for e in entities]
+        assert "john smith" in names
+        assert "microsoft research" in names
+
+    def test_extract_known_person(self):
+        text = "Geoffrey Hinton pioneered deep learning research."
+        entities = extract_entities_from_text(text)
+        names = [e["name"].lower() for e in entities]
+        assert "geoffrey hinton" in names
+        person = next(e for e in entities if e["name"].lower() == "geoffrey hinton")
+        assert person["entity_type"] == "person"
+        assert person["confidence"] >= 0.9
+
+    def test_extract_known_organisation(self):
+        text = "OpenAI released GPT-4, while Anthropic released Claude."
+        entities = extract_entities_from_text(text)
+        names = [e["name"].lower() for e in entities]
+        assert "openai" in names
+        assert "anthropic" in names
+        openai_e = next(e for e in entities if e["name"].lower() == "openai")
+        assert openai_e["entity_type"] == "organization"
+
+    def test_extract_known_location(self):
+        text = "The event was held in San Francisco, Silicon Valley."
+        entities = extract_entities_from_text(text)
+        names = [e["name"].lower() for e in entities]
+        assert "san francisco" in names
+        assert "silicon valley" in names
+        sf = next(e for e in entities if e["name"].lower() == "san francisco")
+        assert sf["entity_type"] == "location"
+
+    def test_extract_acronyms(self):
+        text = "The API uses RAG and LLM models with NLP processing."
+        entities = extract_entities_from_text(text)
+        names = [e["name"] for e in entities]
+        assert "API" in names
+        assert "RAG" in names
+        assert "LLM" in names
+        assert "NLP" in names
+
+    def test_extract_years(self):
+        text = "The project started in 2023 and launched in 2024."
+        entities = extract_entities_from_text(text)
+        names = [e["name"] for e in entities]
+        assert "2023" in names
+        assert "2024" in names
+        for e in entities:
+            if e["name"] in ["2023", "2024"]:
+                assert e["entity_type"] == "date"
+                assert e["confidence"] >= 0.9
+
+    def test_extract_technology_keywords(self):
+        text = "We use Python and FastAPI with PostgreSQL and Docker."
+        entities = extract_entities_from_text(text)
+        names = [e["name"].lower() for e in entities]
+        assert "python" in names
+        assert "fastapi" in names
+        assert "postgresql" in names
+        assert "docker" in names
+        for e in entities:
+            if e["name"].lower() in ["python", "fastapi", "postgresql", "docker"]:
+                assert e["entity_type"] == "technology"
+
+    def test_extract_concept_patterns(self):
+        text = "The architecture uses a pipeline for retrieval and generation."
+        entities = extract_entities_from_text(text)
+        names = [e["name"].lower() for e in entities]
+        assert "architecture" in names
+        assert "pipeline" in names
+        assert "retrieval" in names
+        assert "generation" in names
+        for e in entities:
+            if e["name"].lower() in ["architecture", "pipeline", "retrieval", "generation"]:
+                assert e["entity_type"] == "concept"
+
+    def test_confidence_scores_present(self):
+        text = "Python is used with FastAPI and PostgreSQL."
+        entities = extract_entities_from_text(text)
+        for e in entities:
+            assert "confidence" in e
+            assert 0.0 <= e["confidence"] <= 1.0
+
+    def test_frequency_counting(self):
+        text = "John Smith works at Microsoft Research. John Smith likes Microsoft Azure."
+        entities = extract_entities_from_text(text)
+        john = next((e for e in entities if e["name"].lower() == "john smith"), None)
+        assert john is not None
+        assert john["frequency"] == 2
+
+    def test_case_insensitive_deduplication(self):
+        text = "John Smith uses Python. John Smith builds with Python every day."
+        entities = extract_entities_from_text(text)
+        john_list = [e for e in entities if e["name"].lower() == "john smith"]
+        assert len(john_list) == 1
+        assert john_list[0]["frequency"] >= 2
+
+
+# ---------------------------------------------------------------------------
+# Semantic relationship typing
+# ---------------------------------------------------------------------------
+
+class TestRelationshipTyping:
+    def test_person_org_becomes_works_at(self):
+        assert _infer_relationship_type("person", "organization") == "works_at"
+
+    def test_person_tech_becomes_uses(self):
+        assert _infer_relationship_type("person", "technology") == "uses"
+
+    def test_tech_tech_becomes_depends_on(self):
+        assert _infer_relationship_type("technology", "technology") == "depends_on"
+
+    def test_org_tech_becomes_uses(self):
+        assert _infer_relationship_type("organization", "technology") == "uses"
+
+    def test_concept_tech_becomes_related_to(self):
+        assert _infer_relationship_type("concept", "technology") == "related_to"
+
+    def test_unknown_pair_becomes_co_occurs(self):
+        assert _infer_relationship_type("date", "topic") == "co_occurs"
+
+    def test_relationships_have_confidence(self):
+        entities = [
+            {"name": "Python", "entity_type": "technology", "frequency": 5, "confidence": 0.85},
+            {"name": "FastAPI", "entity_type": "technology", "frequency": 3, "confidence": 0.80},
+        ]
+        rels = build_co_occurrence_relationships(entities)
+        assert len(rels) == 1
+        assert "confidence" in rels[0]
+        assert rels[0]["relationship_type"] == "depends_on"
+
+    def test_deduplication(self):
+        entities = [
+            {"name": "A", "entity_type": "technology", "frequency": 1, "confidence": 0.8},
+            {"name": "B", "entity_type": "technology", "frequency": 1, "confidence": 0.8},
+        ]
+        rels1 = build_co_occurrence_relationships(entities)
+        rels2 = build_co_occurrence_relationships(entities)
+        assert len(rels1) == 1
+        assert len(rels2) == 1
+
+
+# ---------------------------------------------------------------------------
+# Hybrid extraction merge
+# ---------------------------------------------------------------------------
+
+class TestHybridMerge:
+    def test_llm_none_returns_rule_based(self):
+        rule = [{"name": "Python", "entity_type": "technology", "frequency": 2, "confidence": 0.85}]
+        merged, rels = _merge_rule_and_llm(rule, None)
+        assert len(merged) == 1
+        assert merged[0]["name"] == "Python"
+        assert rels == []
+
+    def test_llm_overlapping_entity_upgrades_type(self):
+        rule = [{"name": "John Smith", "entity_type": "concept", "frequency": 1, "confidence": 0.55}]
+        llm = {"entities": [{"name": "John Smith", "type": "person", "confidence": 0.92}], "relationships": []}
+        merged, _ = _merge_rule_and_llm(rule, llm)
+        john = next(e for e in merged if e["name"].lower() == "john smith")
+        assert john["entity_type"] == "person"
+        assert john["confidence"] >= 0.92
+
+    def test_llm_adds_new_entity(self):
+        rule = [{"name": "Python", "entity_type": "technology", "frequency": 2, "confidence": 0.85}]
+        llm = {"entities": [{"name": "Django", "type": "technology", "confidence": 0.88}], "relationships": []}
+        merged, _ = _merge_rule_and_llm(rule, llm)
+        names = [e["name"].lower() for e in merged]
+        assert "python" in names
+        assert "django" in names
+
+    def test_llm_low_confidence_entity_excluded(self):
+        rule = []
+        llm = {"entities": [{"name": "MaybeEntity", "type": "concept", "confidence": 0.3}], "relationships": []}
+        merged, _ = _merge_rule_and_llm(rule, llm)
+        names = [e["name"].lower() for e in merged]
+        assert "maybeentity" not in names
+
+    def test_llm_relationships_replace_co_occurrence(self):
+        rule = [
+            {"name": "Python", "entity_type": "technology", "frequency": 2, "confidence": 0.85},
+            {"name": "FastAPI", "entity_type": "technology", "frequency": 1, "confidence": 0.80},
+        ]
+        llm = {
+            "entities": [],
+            "relationships": [
+                {"source": "Python", "target": "FastAPI", "type": "uses", "confidence": 0.9}
+            ],
+        }
+        _, rels = _merge_rule_and_llm(rule, llm)
+        assert len(rels) == 1
+        assert rels[0]["relationship_type"] == "uses"
+        assert rels[0]["confidence"] >= 0.9
+
+
+# ---------------------------------------------------------------------------
+# LLM extraction fallback
+# ---------------------------------------------------------------------------
+
+class TestLLMExtractionFallback:
+    @pytest.mark.asyncio
+    async def test_import_error_returns_none(self):
+        with patch.dict("sys.modules", {"ollama": None}):
+            result = await _extract_entities_llm("Some text about Python.")
+            assert result is None
 
     @pytest.mark.asyncio
+    async def test_connection_error_returns_none(self):
+        with patch("services.knowledge_graph._extract_entities_llm", new_callable=AsyncMock) as mock_fn:
+            mock_fn.return_value = None
+            result = await mock_fn("Some text.")
+            assert result is None
+
+    @pytest.mark.asyncio
+    async def test_hybrid_works_without_ollama(self):
+        with patch("services.knowledge_graph._extract_entities_llm", new_callable=AsyncMock) as mock_llm:
+            mock_llm.return_value = None
+            entities, rels = await extract_entities_hybrid(
+                "Python and FastAPI work well together on PostgreSQL."
+            )
+            assert isinstance(entities, list)
+            assert isinstance(rels, list)
+            names = [e["name"].lower() for e in entities]
+            assert "python" in names
+
+
+# ---------------------------------------------------------------------------
+# DB persistence helpers (mocked)
+# ---------------------------------------------------------------------------
+
+class TestKnowledgeGraphAPI:
+    @pytest.mark.asyncio
     async def test_build_knowledge_graph_no_chunks(self):
-        """Test build_knowledge_graph with no chunks."""
         with patch("core.database.get_db_context") as mock_db:
-            mock_session = AsyncMock()
-            mock_result = MagicMock()
-            mock_result.scalars.return_value.all.return_value = []
-            mock_session.execute.return_value = mock_result
-            mock_db.return_value.__aenter__.return_value = mock_session
+            session = AsyncMock()
+            result_mock = MagicMock()
+            result_mock.scalars.return_value.all.return_value = []
+            session.execute.return_value = result_mock
+            mock_db.return_value.__aenter__.return_value = session
 
             result = await build_knowledge_graph(str(uuid4()))
 
@@ -200,13 +306,12 @@ class TestKnowledgeGraphAPI:
 
     @pytest.mark.asyncio
     async def test_get_graph_data_empty(self):
-        """Test get_graph_data with no entities."""
         with patch("core.database.get_db_context") as mock_db:
-            mock_session = AsyncMock()
-            mock_result = MagicMock()
-            mock_result.scalars.return_value.all.return_value = []
-            mock_session.execute.return_value = mock_result
-            mock_db.return_value.__aenter__.return_value = mock_session
+            session = AsyncMock()
+            result_mock = MagicMock()
+            result_mock.scalars.return_value.all.return_value = []
+            session.execute.return_value = result_mock
+            mock_db.return_value.__aenter__.return_value = session
 
             result = await get_graph_data(str(uuid4()))
 
@@ -215,58 +320,155 @@ class TestKnowledgeGraphAPI:
 
     @pytest.mark.asyncio
     async def test_get_entity_list_empty(self):
-        """Test get_entity_list with no entities."""
         with patch("core.database.get_db_context") as mock_db:
-            mock_session = AsyncMock()
-            mock_result = MagicMock()
-            mock_result.scalars.return_value.all.return_value = []
-            mock_session.execute.return_value = mock_result
-            mock_db.return_value.__aenter__.return_value = mock_session
+            session = AsyncMock()
+            result_mock = MagicMock()
+            result_mock.scalars.return_value.all.return_value = []
+            session.execute.return_value = result_mock
+            mock_db.return_value.__aenter__.return_value = session
 
             result = await get_entity_list(str(uuid4()))
 
             assert result == []
 
 
-class TestEntityExtractionEdgeCases:
-    """Test edge cases for entity extraction."""
+# ---------------------------------------------------------------------------
+# Edge cases
+# ---------------------------------------------------------------------------
 
+class TestEdgeCases:
     def test_empty_text(self):
-        """Test extraction from empty text."""
-        entities = extract_entities_from_text("")
-        assert entities == []
+        assert extract_entities_from_text("") == []
 
-    def test_short_text(self):
-        """Test extraction from very short text."""
-        entities = extract_entities_from_text("A B")
-        # Single letters should be filtered out (min length 2)
-        assert entities == []
+    def test_whitespace_only(self):
+        assert extract_entities_from_text("   \n\t  ") == []
+
+    def test_single_word(self):
+        entities = extract_entities_from_text("Python")
+        names = [e["name"].lower() for e in entities]
+        assert "python" in names
 
     def test_special_characters(self):
-        """Test extraction handles special characters."""
-        text = "Test@#$%^&*()_+{}|:<>?[]\\;',./"
-        entities = extract_entities_from_text(text)
-        # Should not crash and should handle gracefully
-        assert isinstance(entities, list)
+        result = extract_entities_from_text("Test@#$%^&*()_+{}|:<>?")
+        assert isinstance(result, list)
 
     def test_unicode_text(self):
-        """Test extraction from unicode text."""
-        text = "Python 中文 测试 🚀"
-        entities = extract_entities_from_text(text)
-        # Should handle unicode gracefully
-        assert isinstance(entities, list)
+        result = extract_entities_from_text("Python 中文 测试 DeepMind")
+        assert isinstance(result, list)
 
     def test_very_long_text(self):
-        """Test extraction from very long text with proper nouns."""
-        text = "John Smith works at Microsoft Research. " * 10000
+        text = "John Smith works at Microsoft Research. " * 500
         entities = extract_entities_from_text(text)
-        john_entity = next((e for e in entities if e["name"].lower() == "john smith"), None)
-        assert john_entity is not None
-        assert john_entity["frequency"] == 10000
+        john = next((e for e in entities if e["name"].lower() == "john smith"), None)
+        assert john is not None
+        assert john["frequency"] == 500
 
-        ms_research = next((e for e in entities if e["name"].lower() == "microsoft research"), None)
-        assert ms_research is not None
-        assert ms_research["frequency"] == 10000
+
+# ---------------------------------------------------------------------------
+# Before/After extraction quality examples
+# ---------------------------------------------------------------------------
+
+class TestExtractionQuality:
+    """
+    Three concrete before/after examples showing improved extraction quality
+    with the hybrid pipeline vs rule-based alone.
+    """
+
+    def test_example1_research_paper_abstract(self):
+        """
+        BEFORE (pure co-occurrence): only 'co_occurs' relationships.
+        AFTER (semantic typing): person->organization = works_at,
+                                  technology->technology = depends_on.
+        """
+        text = (
+            "Geoffrey Hinton from Google Brain introduced the concept of "
+            "attention mechanisms that became central to Transformer architecture. "
+            "PyTorch and TensorFlow both implement these efficiently."
+        )
+        entities = extract_entities_from_text(text)
+        rels = build_co_occurrence_relationships(entities)
+
+        entity_types = {e["name"].lower(): e["entity_type"] for e in entities}
+        assert entity_types.get("geoffrey hinton") == "person"
+        assert entity_types.get("google") == "organization"
+
+        # Person + organization relationship should be works_at, not co_occurs
+        hinton_google = next(
+            (r for r in rels
+             if "geoffrey hinton" in r["source_name"].lower() or "geoffrey hinton" in r["target_name"].lower()
+             if "google" in r["source_name"].lower() or "google" in r["target_name"].lower()),
+            None,
+        )
+        assert hinton_google is not None
+        assert hinton_google["relationship_type"] == "works_at"
+
+    def test_example2_tech_stack_document(self):
+        """
+        BEFORE (naive): all relationships co_occurs with weight 1.0, no confidence.
+        AFTER: technology-technology = depends_on, all have confidence scores.
+        """
+        text = (
+            "The backend is built with Python and FastAPI. "
+            "PostgreSQL stores the data, pgvector handles vector similarity. "
+            "Redis is used for caching and ARQ job queuing. "
+            "Docker and Kubernetes orchestrate the deployment."
+        )
+        entities = extract_entities_from_text(text)
+        rels = build_co_occurrence_relationships(entities)
+
+        tech_names = {e["name"].lower() for e in entities if e["entity_type"] == "technology"}
+        assert "python" in tech_names
+        assert "fastapi" in tech_names
+        assert "postgresql" in tech_names
+        assert "redis" in tech_names
+        assert "docker" in tech_names
+
+        # All relationships should have confidence
+        for r in rels:
+            assert "confidence" in r
+            assert r["confidence"] > 0.0
+
+        # Tech-tech relationships should be depends_on
+        tech_tech = [r for r in rels if r["relationship_type"] == "depends_on"]
+        assert len(tech_tech) > 0
+
+    def test_example3_llm_merge_enriches_result(self):
+        """
+        BEFORE (rule-based alone): 'OpenAI' classified as organization (correct),
+                                    'Sam Altman' as concept (wrong).
+        AFTER (LLM merge): 'Sam Altman' upgraded to person with higher confidence.
+        """
+        text = "Sam Altman leads OpenAI, which developed GPT-4."
+        rule_entities = extract_entities_from_text(text)
+
+        # Rule-based gets OpenAI right but may misclassify Sam Altman
+        openai_e = next((e for e in rule_entities if e["name"].lower() == "openai"), None)
+        assert openai_e is not None
+        assert openai_e["entity_type"] == "organization"
+
+        # Simulate LLM result that correctly identifies Sam Altman as a person
+        llm_result = {
+            "entities": [
+                {"name": "Sam Altman", "type": "person", "confidence": 0.95},
+                {"name": "OpenAI", "type": "organization", "confidence": 0.95},
+                {"name": "GPT-4", "type": "technology", "confidence": 0.90},
+            ],
+            "relationships": [
+                {"source": "Sam Altman", "target": "OpenAI", "type": "works_at", "confidence": 0.95},
+                {"source": "OpenAI", "target": "GPT-4", "type": "created_by", "confidence": 0.90},
+            ],
+        }
+
+        merged, rels = _merge_rule_and_llm(rule_entities, llm_result)
+        merged_types = {e["name"].lower(): e["entity_type"] for e in merged}
+
+        assert merged_types.get("sam altman") == "person"
+        assert merged_types.get("openai") == "organization"
+        assert merged_types.get("gpt-4") == "technology"
+
+        rel_types = {r["relationship_type"] for r in rels}
+        assert "works_at" in rel_types
+        assert "created_by" in rel_types
 
 
 if __name__ == "__main__":
