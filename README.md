@@ -121,15 +121,70 @@ Upload documents, search them semantically, chat with your knowledge, explore co
 
 - Entity extraction from document chunks using rule-based patterns (no external NLP model required)
   - Proper nouns, acronyms, years, technology keywords, concept patterns
+  - **New: PROJECT entity type** (e.g., NexusAI, FastAPI, React) alongside person, organization, technology, concept, date, topic
   - Case-insensitive deduplication with frequency counting
+- **New: Semantic relationship types** - USES, DEPENDS_ON, CREATED_BY, PART_OF, RELATED_TO, WORKS_AT, LOCATED_IN, CO_OCCURS
+- **New: Semantic relationship inference** - person+organization→WORKS_AT, technology+technology→DEPENDS_ON, organization+project→CREATED_BY, concept+project→PART_OF, etc.
 - Co-occurrence relationship building between entities
+- **New: Optional LLM extraction overlay** (Ollama) with graceful fallback
+  - Structured JSON output with confidence scores
+  - Merges with rule-based results (LLM wins on type/confidence)
+  - Works entirely without LLM when Ollama unavailable
+- **New: Incremental graph updates** - preserves frequency, updates confidence to max
 - Full graph persistence: Entity, Relationship, EntityDocument tables (migration 006)
 - Interactive D3 force-directed graph visualization
   - Zoom, pan, drag nodes, click to inspect
   - Filter by entity type and search by name
-  - Color-coded by entity type (technology, concept, person, organization, etc.)
-- API endpoints: build graph, get graph data, list entities, clear graph
+  - Color-coded by entity type (technology, concept, person, organization, project, etc.)
+- API endpoints: build graph (incremental flag), get graph data, list entities (filterable), clear graph
 - Works in mock mode with pre-seeded demo data; switches to real extraction with PostgreSQL
+
+---
+
+### Phase 7 - Unified Retrieval (Graph + Vectors)
+**Status: Complete**
+
+- **New: UnifiedRetrievalService** - single service combining vector search + knowledge graph traversal
+  - Semantic/hybrid vector search with configurable search types
+  - Seed entity detection from query terms
+  - Multi-hop graph expansion (1-2 hops BFS from seed entities)
+  - Weighted merging of document chunks + graph entities (configurable chunk_weight/graph_weight)
+  - Graceful degradation when vector search or graph retrieval fails
+- **New: Integrated into chat/RAG pipeline**
+  - Chats now receive both document chunks AND graph entities/relationships as context
+  - Unified citations preserving document name, chunk index, and entity references
+  - Configurable graph expansion depth (default 2 hops) and entity limits
+- API routes: integrated into existing `/chat` and `/chat/stream` endpoints
+
+---
+
+### Phase 8 - Cross-Document Synthesis
+**Status: Complete**
+
+- **New: CrossDocumentSynthesisService** - multi-document reasoning and synthesis
+  - **Question classification** - detects 5 types: comparison, aggregation, relational, timeline, single-source
+  - **Evidence collection** - retrieves and organizes chunks + graph entities by document
+  - **Structured synthesis fallback** - template-based synthesis works without any LLM
+  - **LLM synthesis** - higher quality synthesis when Ollama available (lower temperature for factual accuracy)
+  - Graceful degradation chain: cross-doc LLM → unified retrieval + LLM → static fallback
+- **Citation preservation** - unified citations for both document chunks and graph entities
+- **New: 5 multi-document evaluation examples** demonstrating synthesis quality:
+  1. Architecture overview (aggregation/relational) - synthesizes across 4+ docs
+  2. Auth flow comparison (comparison) - contrasts API Gateway vs Auth Service
+  3. Tech stack aggregation (aggregation) - lists all technologies across stack
+  4. Auth data flow (relational) - traces JWT → API Gateway → Auth Service → PostgreSQL
+  5. Deployment timeline (timeline) - chronological synthesis of deployment evolution
+- Integrated into chat endpoints with structured fallback when LLM unavailable
+
+---
+
+### Phase 9 - Persistent Personal Memory *(Planned)*
+**Status: Planned**
+
+- Memory extraction from conversations and documents
+- Durable fact/preference storage with workspace isolation
+- Memory recall during retrieval (working memory + long-term memory)
+- Memory-driven proactive suggestions and context injection
 
 ---
 
@@ -234,7 +289,8 @@ nexus-ai/
 │   │                          #   vector_search, document_processor,
 │   │                          #   file_storage, repository_analyzer,
 │   │                          #   repository_parser, knowledge_graph,
-│   │                          #   desktop_sync
+│   │                          #   desktop_sync, unified_retrieval,
+│   │                          #   cross_doc_synthesis
 │   ├── workers/               # ARQ background job workers
 │   ├── alembic/               # 6 database migrations (001-006)
 │   ├── tests/                 # 100 unit tests
@@ -349,7 +405,7 @@ python -m pytest tests/ --cov=. --cov-report=term-missing
 python -m pytest tests/ -v -m "not integration"
 ```
 
-Current result: **100 tests passing, 28 skipped (integration - require live DB), 0 failed**
+Current result: **168 tests passing, 28 skipped (integration - require live DB), 0 failed**
 
 Test coverage includes:
 - Document parser (PDF, DOCX, TXT, Markdown, CSV, XLSX)
@@ -357,7 +413,9 @@ Test coverage includes:
 - Document processing pipeline
 - Repository parser (Python and TypeScript AST)
 - Chat context building and LLM configuration
-- Knowledge graph entity extraction and relationship building
+- Knowledge graph entity extraction and relationship building (hybrid rule-based + LLM)
+- **Unified retrieval (vector + graph multi-hop)**
+- **Cross-document synthesis (structured + LLM)**
 - Vector search configuration and scoring
 - Search API routes
 
