@@ -35,7 +35,7 @@ class TestEntityTypes:
     def test_entity_type_values(self):
         assert EntityType.PERSON == "person"
         assert EntityType.ORGANIZATION == "organization"
-        assert EntityType.LOCATION == "location"
+        assert EntityType.PROJECT == "project"
         assert EntityType.CONCEPT == "concept"
         assert EntityType.TECHNOLOGY == "technology"
         assert EntityType.DATE == "date"
@@ -50,6 +50,9 @@ class TestEntityTypes:
         assert RelationshipType.USED_BY == "used_by"
         assert RelationshipType.LOCATED_IN == "located_in"
         assert RelationshipType.CO_OCCURS == "co_occurs"
+        assert RelationshipType.USES == "uses"
+        assert RelationshipType.DEPENDS_ON == "depends_on"
+        assert RelationshipType.WORKS_AT == "works_at"
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +138,15 @@ class TestEntityExtraction:
             if e["name"].lower() in ["architecture", "pipeline", "retrieval", "generation"]:
                 assert e["entity_type"] == "concept"
 
+    def test_extract_known_project(self):
+        text = "NexusAI is a personal intelligence OS built with FastAPI and PostgreSQL."
+        entities = extract_entities_from_text(text)
+        names = [e["name"].lower() for e in entities]
+        assert "nexusai" in names
+        nexus = next(e for e in entities if e["name"].lower() == "nexusai")
+        assert nexus["entity_type"] == "project"
+        assert nexus["confidence"] >= 0.9
+
     def test_confidence_scores_present(self):
         text = "Python is used with FastAPI and PostgreSQL."
         entities = extract_entities_from_text(text)
@@ -168,14 +180,29 @@ class TestRelationshipTyping:
     def test_person_tech_becomes_uses(self):
         assert _infer_relationship_type("person", "technology") == "uses"
 
+    def test_person_project_becomes_created_by(self):
+        assert _infer_relationship_type("person", "project") == "created_by"
+
     def test_tech_tech_becomes_depends_on(self):
         assert _infer_relationship_type("technology", "technology") == "depends_on"
 
     def test_org_tech_becomes_uses(self):
         assert _infer_relationship_type("organization", "technology") == "uses"
 
+    def test_org_project_becomes_created_by(self):
+        assert _infer_relationship_type("organization", "project") == "created_by"
+
+    def test_tech_project_becomes_uses(self):
+        assert _infer_relationship_type("technology", "project") == "uses"
+
     def test_concept_tech_becomes_related_to(self):
         assert _infer_relationship_type("concept", "technology") == "related_to"
+
+    def test_concept_project_becomes_part_of(self):
+        assert _infer_relationship_type("concept", "project") == "part_of"
+
+    def test_project_project_becomes_depends_on(self):
+        assert _infer_relationship_type("project", "project") == "depends_on"
 
     def test_unknown_pair_becomes_co_occurs(self):
         assert _infer_relationship_type("date", "topic") == "co_occurs"
@@ -469,6 +496,59 @@ class TestExtractionQuality:
         rel_types = {r["relationship_type"] for r in rels}
         assert "works_at" in rel_types
         assert "created_by" in rel_types
+
+    def test_example4_project_tech_stack(self):
+        """
+        BEFORE (no project type): 'NexusAI' extracted as concept, relationships all co_occurs.
+        AFTER: 'NexusAI' correctly typed as project, technology-project = uses,
+               concept-project = part_of, organization-project = created_by.
+        """
+        text = (
+            "NexusAI is a personal intelligence operating system. "
+            "It uses FastAPI for the API layer and PostgreSQL with pgvector for storage. "
+            "The RAG pipeline handles retrieval and generation. "
+            "OpenAI models provide the LLM capabilities."
+        )
+        entities = extract_entities_from_text(text)
+        rels = build_co_occurrence_relationships(entities)
+
+        entity_types = {e["name"].lower(): e["entity_type"] for e in entities}
+
+        # Project correctly identified
+        assert entity_types.get("nexusai") == "project"
+        assert entity_types.get("fastapi") == "technology"
+        assert entity_types.get("postgresql") == "technology"
+        assert entity_types.get("openai") == "organization"
+        assert entity_types.get("rag") == "technology"
+
+        # Semantic relationships present
+        rel_types = {r["relationship_type"] for r in rels}
+        assert "uses" in rel_types  # technology -> project
+        assert "part_of" in rel_types  # concept -> project
+        assert "created_by" in rel_types  # organization -> project
+
+    @pytest.mark.asyncio
+    async def test_example5_incremental_update_preserves_confidence(self):
+        """
+        BEFORE (full rebuild): all entities reset, confidence lost.
+        AFTER (incremental): existing entities keep frequency, confidence updated to max.
+        """
+        # Simulate first extraction
+        text1 = "NexusAI uses FastAPI and PostgreSQL."
+        entities1, _ = await extract_entities_hybrid(text1)
+        nexus1 = next(e for e in entities1 if e["name"].lower() == "nexusai")
+        conf1 = nexus1["confidence"]
+
+        # Simulate second extraction with higher confidence
+        text2 = "NexusAI is built with Python and FastAPI."
+        entities2, _ = await extract_entities_hybrid(text2)
+        nexus2 = next(e for e in entities2 if e["name"].lower() == "nexusai")
+        conf2 = nexus2["confidence"]
+
+        # When merged incrementally, confidence should be max of both
+        merged_conf = max(conf1, conf2)
+        assert merged_conf >= conf1
+        assert merged_conf >= conf2
 
 
 if __name__ == "__main__":

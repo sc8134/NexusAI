@@ -199,12 +199,12 @@ async def chat(request: ChatRequest):
             if m["role"] in ("user", "assistant")
         ]
 
-        # Context retrieval (best-effort, only when workspace_id is a valid UUID)
+        # Context retrieval using unified retrieval (vector + graph)
         context = ""
         if request.use_context:
             try:
                 from uuid import UUID as _UUID
-                from ai.context_retrieval import ContextRetriever, RetrievalConfig
+                from services.unified_retrieval import get_unified_retrieval_service, UnifiedConfig
 
                 ws_uuid = _UUID(request.workspace_id)
 
@@ -215,30 +215,28 @@ async def chat(request: ChatRequest):
                     from services.vector_search import get_vector_search_service
                     vs = get_vector_search_service()
 
-                retriever = ContextRetriever(vector_search=vs)
-                cfg = RetrievalConfig(max_context_tokens=4000)
-                search_resp = await vs.search(
+                unified = get_unified_retrieval_service(vector_search=vs)
+                cfg = UnifiedConfig(
+                    max_chunks=5,
+                    max_graph_entities=10,
+                    graph_hops=2,
+                    chunk_weight=0.6,
+                    graph_weight=0.4,
+                )
+                unified_resp = await unified.retrieve(
                     query=request.message,
                     workspace_id=ws_uuid,
-                    search_type=cfg.search_type,
-                    limit=cfg.max_context_chunks * 2,
                 )
-                context, context_chunks_obj = retriever._build_context(
-                    search_resp.results, cfg.max_context_tokens
+                context, context_citations = unified.build_context_string(
+                    unified_resp.context,
+                    max_tokens=4000,
                 )
-                context_chunks = [
-                    {
-                        "document": cc.document.original_filename,
-                        "score": round(cc.score, 4),
-                        "chunk_index": cc.chunk.chunk_index,
-                    }
-                    for cc in context_chunks_obj
-                ]
+                context_chunks = context_citations
             except (ValueError, ImportError):
                 # workspace_id not a UUID (mock id like "ws-1") or service not available
                 pass
             except Exception as exc:
-                logger.debug("context_retrieval_skipped", reason=str(exc))
+                logger.debug("unified_retrieval_skipped", reason=str(exc))
 
         from ai.providers.ollama import ChatMessage as _CM
         default_system = "You are NexusAI, a personal intelligence assistant. Answer helpfully."
@@ -297,6 +295,7 @@ async def chat_stream(request: ChatRequest):
     async def _ollama_stream() -> AsyncGenerator[str, None]:
         try:
             from ai.providers.ollama import OllamaLLMProvider, LLMConfig, ChatMessage
+            from services.unified_retrieval import get_unified_retrieval_service, UnifiedConfig
 
             llm_config = LLMConfig()
             provider = OllamaLLMProvider(llm_config)
@@ -306,12 +305,35 @@ async def chat_stream(request: ChatRequest):
                 for m in messages[cid][:-1]
                 if m["role"] in ("user", "assistant")
             ]
-            default_system = "You are NexusAI, a personal intelligence assistant."
-            llm_messages = [
-                ChatMessage(role="system", content=default_system),
-                *history,
-                ChatMessage(role="user", content=request.message),
-            ]
+
+            # Get unified context if available
+            context = ""
+            if request.use_context:
+                try:
+                    from uuid import UUID as _UUID
+
+                    ws_uuid = _UUID(request.workspace_id)
+
+                    if not is_mock_mode():
+                        from api.dependencies import get_vector_search_service
+                        vs = get_vector_search_service()
+                    else:
+                        from services.vector_search import get_vector_search_service
+                        vs = get_vector_search_service()
+
+                    unified = get_unified_retrieval_service(vector_search=vs)
+                    cfg = UnifiedConfig(max_chunks=3, max_graph_entities=8, graph_hops=1)
+                    unified_resp = await unified.retrieve(query=request.message, workspace_id=ws_uuid)
+                    context, _ = unified.build_context_string(unified_resp.context, max_tokens=3000)
+                except Exception:
+                    pass  # Gracefully skip context on error
+
+            default_system = "You are NexusAI, a personal intelligence assistant. Answer using ONLY the provided context from the user's documents and knowledge graph. If the context doesn't contain the answer, say so clearly. Cite sources by referencing document names, chunk numbers, or entity names. Be concise, accurate, and helpful."
+            llm_messages = [ChatMessage(role="system", content=default_system)]
+            if context:
+                llm_messages.append(ChatMessage(role="system", content=f"CONTEXT FROM USER'S DOCUMENTS AND KNOWLEDGE GRAPH:\n{context}\n\n---\nUse only this context to answer."))
+            llm_messages.extend(history)
+            llm_messages.append(ChatMessage(role="user", content=request.message))
 
             full_reply = ""
             async for chunk in provider.stream_chat(llm_messages, llm_config):

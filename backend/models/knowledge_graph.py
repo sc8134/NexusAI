@@ -19,7 +19,7 @@ from core.database import Base
 class EntityType(str, enum.Enum):
     PERSON = "person"
     ORGANIZATION = "organization"
-    LOCATION = "location"
+    PROJECT = "project"
     CONCEPT = "concept"
     TECHNOLOGY = "technology"
     DATE = "date"
@@ -35,6 +35,9 @@ class RelationshipType(str, enum.Enum):
     USED_BY = "used_by"
     LOCATED_IN = "located_in"
     CO_OCCURS = "co_occurs"
+    USES = "uses"
+    DEPENDS_ON = "depends_on"
+    WORKS_AT = "works_at"
 
 
 class Entity(Base):

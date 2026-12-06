@@ -44,6 +44,12 @@ _KNOWN_LOCATIONS = {
     "silicon valley", "seattle", "boston", "cambridge", "beijing",
 }
 
+_KNOWN_PROJECTS = {
+    "nexusai", "nexus ai", "chatgpt", "gpt-4", "claude", "gemini",
+    "llama", "mistral", "bert", "transformer", "langchain", "llamaindex",
+    "vscode", "pycharm",
+}
+
 _TECH_KEYWORDS: set[str] = {
     "python", "javascript", "typescript", "rust", "go", "java", "c++",
     "react", "vue", "angular", "fastapi", "django", "flask", "express",
@@ -155,6 +161,17 @@ def extract_entities_from_text(text: str) -> list[dict]:
             else:
                 found[key]["frequency"] += count
 
+    # Known projects
+    for proj in _KNOWN_PROJECTS:
+        if proj in text_lower:
+            display = proj.title()
+            count = len(re.findall(r"\b" + re.escape(proj) + r"\b", text_lower))
+            key = proj
+            if key not in found:
+                found[key] = {"name": display, "entity_type": "project", "frequency": count, "confidence": 0.90}
+            else:
+                found[key]["frequency"] += count
+
     # Technology keywords
     for kw in _TECH_KEYWORDS:
         if kw in text_lower:
@@ -232,6 +249,8 @@ def _infer_relationship_type(src_type: str, tgt_type: str) -> str:
     pair = frozenset([src_type, tgt_type])
     if "person" in pair and "organization" in pair:
         return "works_at"
+    if "person" in pair and "project" in pair:
+        return "created_by"
     if "person" in pair and "technology" in pair:
         return "uses"
     if "technology" in pair and "concept" in pair:
@@ -240,10 +259,18 @@ def _infer_relationship_type(src_type: str, tgt_type: str) -> str:
         return "depends_on"
     if "organization" in pair and "technology" in pair:
         return "uses"
+    if "organization" in pair and "project" in pair:
+        return "created_by"
+    if "technology" in pair and "project" in pair:
+        return "uses"
     if "concept" in pair and "technology" in pair:
         return "related_to"
+    if "concept" in pair and "project" in pair:
+        return "part_of"
     if src_type == "person" and tgt_type == "person":
         return "co_occurs"
+    if src_type == "project" and tgt_type == "project":
+        return "depends_on"
     return "co_occurs"
 
 
