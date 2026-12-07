@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import * as d3 from 'd3'
 import toast from 'react-hot-toast'
@@ -65,7 +65,10 @@ export function KnowledgeGraphPage() {
     queryKey: ['workspaces'],
     queryFn: () => workspaceApi.list(),
   })
-  const workspaces: any[] = workspacesData?.data?.workspaces || []
+  const workspaces: any[] = useMemo(
+    () => workspacesData?.data?.workspaces || [],
+    [workspacesData?.data?.workspaces],
+  )
 
   useEffect(() => {
     if (workspaces.length > 0 && !selectedWorkspace) {
@@ -91,17 +94,23 @@ export function KnowledgeGraphPage() {
 
   const graph = graphResp?.data
 
-  const filteredNodes: GraphNode[] = (graph?.nodes ?? []).filter((n: GraphNode) => {
-    const matchSearch = !searchQuery || n.name.toLowerCase().includes(searchQuery.toLowerCase())
-    const matchType = !selectedType || n.type === selectedType
-    return matchSearch && matchType
-  })
-  const filteredIds = new Set(filteredNodes.map(n => n.id))
-  const filteredEdges: GraphEdge[] = (graph?.edges ?? []).filter((e: GraphEdge) => {
-    const src = typeof e.source === 'string' ? e.source : (e.source as GraphNode).id
-    const tgt = typeof e.target === 'string' ? e.target : (e.target as GraphNode).id
-    return filteredIds.has(src) && filteredIds.has(tgt)
-  })
+  const filteredNodes: GraphNode[] = useMemo(
+    () => (graph?.nodes ?? []).filter((n: GraphNode) => {
+      const matchSearch = !searchQuery || n.name.toLowerCase().includes(searchQuery.toLowerCase())
+      const matchType = !selectedType || n.type === selectedType
+      return matchSearch && matchType
+    }),
+    [graph?.nodes, searchQuery, selectedType],
+  )
+  const filteredIds = useMemo(() => new Set(filteredNodes.map(n => n.id)), [filteredNodes])
+  const filteredEdges: GraphEdge[] = useMemo(
+    () => (graph?.edges ?? []).filter((e: GraphEdge) => {
+      const src = typeof e.source === 'string' ? e.source : (e.source as GraphNode).id
+      const tgt = typeof e.target === 'string' ? e.target : (e.target as GraphNode).id
+      return filteredIds.has(src) && filteredIds.has(tgt)
+    }),
+    [graph?.edges, filteredIds],
+  )
 
   // D3 force graph
   useEffect(() => {
@@ -174,7 +183,7 @@ export function KnowledgeGraphPage() {
     setVisibleEdges(edges.length)
 
     return () => { sim.stop() }
-  }, [filteredNodes.length, filteredEdges.length, searchQuery, selectedType])
+  }, [filteredNodes, filteredEdges])
 
   const entityTypes = [...new Set((graph?.nodes ?? []).map((n: GraphNode) => n.type))].sort()
 

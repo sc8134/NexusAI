@@ -82,11 +82,17 @@ class DocumentProcessor:
         chunker: Optional[TextChunker] = None,
         embedding_service: Optional[EmbeddingService] = None,
         chunk_config: Optional[ChunkConfig] = None,
+        enable_embeddings: Optional[bool] = None,
     ):
         self.document_parser = get_document_parser()
         self.chunker = chunker or get_text_chunker(chunk_config)
         self.embedding_service = embedding_service or get_embedding_service()
         self.chunk_config = chunk_config or ChunkConfig()
+        self.enable_embeddings = (
+            settings.OLLAMA_EMBEDDINGS_ENABLED
+            if enable_embeddings is None
+            else enable_embeddings
+        )
     
     async def process_document(
         self,
@@ -137,13 +143,22 @@ class DocumentProcessor:
                 total_chunks=len(chunks)
             )
             
-            # Stage 3: Embed (optional — skipped if Ollama unavailable)
-            await update_progress(ProcessingStage.EMBEDDING, 50, "Generating embeddings...")
-            try:
-                embedded_chunks = await self._embed_chunks(chunks, update_progress)
-            except Exception as embed_exc:
-                logger.warning("embedding_skipped: %s — storing chunks without embeddings", embed_exc)
+            # Stage 3: Embeddings are optional; native retrieval uses stored text.
+            stage_message = (
+                "Generating embeddings..."
+                if self.enable_embeddings
+                else "Skipping optional embeddings; native retrieval remains enabled."
+            )
+            await update_progress(ProcessingStage.EMBEDDING, 50, stage_message)
+            if not self.enable_embeddings:
+                logger.info("embedding_disabled_using_native_retrieval id=%s", document_id)
                 embedded_chunks = chunks  # store without embeddings
+            else:
+                try:
+                    embedded_chunks = await self._embed_chunks(chunks, update_progress)
+                except Exception as embed_exc:
+                    logger.warning("embedding_skipped: %s — storing chunks without embeddings", embed_exc)
+                    embedded_chunks = chunks  # store without embeddings
             
             # Stage 4: Store
             await update_progress(ProcessingStage.STORING, 80, "Storing chunks...")

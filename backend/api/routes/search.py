@@ -59,7 +59,8 @@ async def search(workspace_id: str = Query(...), request: SearchRequest = ...):
             "results": results,
             "total_found": len(results),
             "query": request.query,
-            "search_type": request.search_type,
+            "search_type": resp.search_type,
+            "requested_search_type": request.search_type,
             "latency_ms": round(latency, 2),
         }
     except ValueError:
@@ -77,12 +78,21 @@ async def search_stats(workspace_id: str = Query(...)):
             total = (await db.execute(
                 select(func.count(Chunk.id)).where(Chunk.workspace_id == ws_uuid)
             )).scalar() or 0
+            embedded = (await db.execute(
+                select(func.count(Chunk.id)).where(
+                    Chunk.workspace_id == ws_uuid,
+                    Chunk.embedding.is_not(None),
+                )
+            )).scalar() or 0
+        from api.dependencies import get_vector_search_service
+        vector_search = get_vector_search_service()
         return {
             "total_chunks": total,
-            "chunks_with_embeddings": 0,
-            "embedding_coverage": 0.0,
+            "chunks_with_embeddings": embedded,
+            "embedding_coverage": embedded / total if total else 0.0,
             "indexes": [],
             "embedding_dimensions": 768,
+            "semantic_search_enabled": vector_search.config.enable_semantic,
         }
     except ValueError:
         raise HTTPException(status_code=400, detail={"code": "BAD_REQUEST", "message": "Invalid workspace ID"})

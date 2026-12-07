@@ -70,6 +70,7 @@ class TestDocumentProcessor:
         proc = DocumentProcessor(
             chunker=mock_chunker,
             embedding_service=mock_embedding_service,
+            enable_embeddings=True,
         )
         # Wire in the mock parser so tests don't hit the real filesystem
         proc.document_parser = mock_parser
@@ -88,6 +89,7 @@ class TestDocumentProcessor:
         
         with patch("services.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
+            mock_session.add_all = MagicMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
             
@@ -125,6 +127,39 @@ class TestDocumentProcessor:
         assert ProcessingStage.EMBEDDING in stages
         assert ProcessingStage.STORING in stages
         assert ProcessingStage.COMPLETED in stages
+
+    @pytest.mark.asyncio
+    async def test_process_document_skips_embeddings_when_native_mode_is_enabled(
+        self, processor, mock_embedding_service
+    ):
+        processor.enable_embeddings = False
+        doc_id = uuid4()
+        ws_id = uuid4()
+        mock_doc = Document(
+            id=doc_id,
+            workspace_id=ws_id,
+            storage_path="/tmp/test.pdf",
+            mime_type="application/pdf",
+            status=DocumentStatus.PENDING,
+        )
+
+        with patch("services.document_processor.get_db_context") as mock_db:
+            mock_session = AsyncMock()
+            mock_session.add_all = MagicMock()
+            mock_session.execute = AsyncMock(
+                return_value=MagicMock(
+                    scalar_one_or_none=MagicMock(return_value=mock_doc)
+                )
+            )
+            mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            with patch("pathlib.Path.exists", return_value=True):
+                result = await processor.process_document(doc_id, ws_id)
+
+        assert result.success is True
+        assert result.chunk_count == 3
+        mock_embedding_service.embed.assert_not_awaited()
     
     @pytest.mark.asyncio
     async def test_process_document_not_found(self, processor):
@@ -232,8 +267,10 @@ class TestDocumentProcessor:
         assert "no chunks" in result.error.lower()
     
     @pytest.mark.asyncio
-    async def test_process_document_embedding_failure(self, processor, mock_embedding_service):
-        """Test handling of embedding failure."""
+    async def test_process_document_embedding_failure_degrades_to_chunk_storage(
+        self, processor, mock_embedding_service
+    ):
+        """Store text chunks without vectors when the optional embedding service is unavailable."""
         doc_id = uuid4()
         ws_id = uuid4()
         
@@ -243,6 +280,7 @@ class TestDocumentProcessor:
         
         with patch("services.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
+            mock_session.add_all = MagicMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
             
@@ -259,9 +297,12 @@ class TestDocumentProcessor:
             with patch("pathlib.Path.exists", return_value=True):
                 result = await processor.process_document(doc_id, ws_id)
         
-        assert result.success is False
-        assert "embedding" in result.error.lower()
-        assert result.stage == ProcessingStage.FAILED
+        assert result.success is True
+        assert result.chunk_count == 3
+        assert result.error is None
+        assert result.stage == ProcessingStage.COMPLETED
+        stored_chunks = mock_session.add_all.call_args.args[0]
+        assert all(chunk.embedding is None for chunk in stored_chunks)
     
     @pytest.mark.asyncio
     async def test_reprocess_document(self, processor):
@@ -403,6 +444,7 @@ class TestDocumentProcessorIntegration:
         processor = DocumentProcessor(
             chunker=chunker,
             embedding_service=mock_embedding,
+            enable_embeddings=True,
         )
         
         doc_id = uuid4()
@@ -410,6 +452,7 @@ class TestDocumentProcessorIntegration:
         
         with patch("services.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
+            mock_session.add_all = MagicMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
             
@@ -474,6 +517,7 @@ class TestProcessorPerformance:
         proc = DocumentProcessor(
             chunker=mock_chunker,
             embedding_service=mock_embedding_service,
+            enable_embeddings=True,
         )
         proc.document_parser = mock_parser
         return proc
@@ -486,6 +530,7 @@ class TestProcessorPerformance:
         
         with patch("services.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
+            mock_session.add_all = MagicMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
             

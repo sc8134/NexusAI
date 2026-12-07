@@ -1,10 +1,9 @@
 """
 Chat routes — real mode only. Conversations stored in SQLite.
 """
-import asyncio
 import json
 from datetime import datetime, timezone
-from typing import AsyncGenerator, Optional
+from typing import AsyncGenerator, Literal, Optional
 from uuid import uuid4
 import uuid as _uuid
 
@@ -19,11 +18,6 @@ from models.conversation import Conversation, Message
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 logger = get_logger(__name__)
-
-_FALLBACK_MSG = (
-    "LLM not connected. Start Ollama and run 'ollama pull qwen3:8b' to enable AI responses. "
-    "Your message was saved to the conversation."
-)
 
 DEV_USER_ID = _uuid.UUID("00000000-0000-0000-0000-000000000001")
 
@@ -42,6 +36,7 @@ class ChatRequest(BaseModel):
     workspace_id: str
     conversation_id: Optional[str] = None
     use_context: bool = True
+    search_type: Literal["hybrid", "keyword", "semantic"] = "hybrid"
 
 
 def _now() -> str:
@@ -202,12 +197,12 @@ async def chat(request: ChatRequest):
         await db.refresh(user_msg)
         conv_id = conv.id
 
-    reply = _FALLBACK_MSG
+    reply = ""
     tokens_used = 0
     question_type = "unknown"
-    synthesis_method = "fallback"
+    synthesis_method = "native"
 
-    # Try LLM synthesis
+    # Native retrieval and synthesis work without Ollama; Ollama is optional for complex questions.
     try:
         from services.cross_doc_synthesis import get_cross_doc_synthesis_service, SynthesisConfig
         from services.unified_retrieval import get_unified_retrieval_service
@@ -221,6 +216,7 @@ async def chat(request: ChatRequest):
             query=request.message,
             workspace_id=ws_uuid,
             config=SynthesisConfig(
+                vector_search_type=request.search_type,
                 max_documents=5, max_chunks_per_doc=3, max_total_chunks=10,
                 max_graph_entities=15, enable_llm_synthesis=True,
             ),
@@ -230,7 +226,14 @@ async def chat(request: ChatRequest):
         synthesis_method = result.synthesis_method
         tokens_used = result.tokens_used
     except Exception as exc:
-        logger.info("synthesis_unavailable: %s", exc)
+        logger.exception("native_intelligence_failed: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "INTELLIGENCE_UNAVAILABLE",
+                "message": "Nexus could not retrieve or synthesize workspace evidence.",
+            },
+        ) from exc
 
     # Save assistant message
     async with get_db_context() as db:
@@ -281,41 +284,48 @@ async def chat_stream(request: ChatRequest):
 
     async def _stream() -> AsyncGenerator[str, None]:
         full_reply = ""
-        synthesis_method = "fallback"
+        synthesis_method = "native"
+        final_metadata = {}
 
         try:
-            from ai.providers.ollama import OllamaLLMProvider, LLMConfig, ChatMessage
+            from services.cross_doc_synthesis import (
+                SynthesisConfig,
+                get_cross_doc_synthesis_service,
+            )
             from services.unified_retrieval import get_unified_retrieval_service
             from api.dependencies import get_vector_search_service
 
             vs = get_vector_search_service()
             unified = get_unified_retrieval_service(vector_search=vs)
-            unified_resp = await unified.retrieve(query=request.message, workspace_id=ws_uuid)
-            context, _ = unified.build_context_string(unified_resp.context, max_tokens=3000)
+            synthesis = get_cross_doc_synthesis_service(unified_retrieval=unified)
 
-            llm_config = LLMConfig()
-            provider = OllamaLLMProvider(llm_config)
-            llm_messages = [
-                ChatMessage(role="system", content="You are NexusAI, a personal intelligence assistant. Answer using the provided context. If context is empty, say so."),
-            ]
-            if context:
-                llm_messages.append(ChatMessage(role="system", content=f"CONTEXT:\n{context}"))
-            llm_messages.append(ChatMessage(role="user", content=request.message))
-
-            async for chunk in provider.stream_chat(llm_messages, llm_config):
-                full_reply += chunk.content
-                yield f"data: {json.dumps({'content': chunk.content, 'done': chunk.done})}\n\n"
-                if chunk.done:
-                    break
-            synthesis_method = "llm_stream"
-
+            async for item in synthesis.stream_synthesize(
+                query=request.message,
+                workspace_id=ws_uuid,
+                config=SynthesisConfig(
+                    vector_search_type=request.search_type,
+                    enable_llm_synthesis=True,
+                ),
+            ):
+                content = item.get("content", "")
+                full_reply += content
+                if item.get("synthesis_method"):
+                    synthesis_method = item["synthesis_method"]
+                final_metadata.update({
+                    key: value
+                    for key, value in item.items()
+                    if key not in {"content", "done"}
+                })
+                yield f"data: {json.dumps(item)}\n\n"
+                if item.get("error"):
+                    return
         except Exception as exc:
-            logger.info("stream_llm_unavailable: %s", exc)
-            full_reply = _FALLBACK_MSG
-            for char in full_reply:
-                yield f"data: {json.dumps({'content': char, 'done': False})}\n\n"
-                await asyncio.sleep(0)
-            yield f"data: {json.dumps({'content': '', 'done': True})}\n\n"
+            logger.exception("native_intelligence_stream_failed: %s", exc)
+            yield (
+                "event: error\n"
+                f"data: {json.dumps({'code': 'INTELLIGENCE_UNAVAILABLE', 'message': 'Nexus could not complete this response.'})}\n\n"
+            )
+            return
 
         # Save assistant message
         async with get_db_context() as db:
@@ -324,7 +334,7 @@ async def chat_stream(request: ChatRequest):
                 role="assistant",
                 content=full_reply,
                 token_count=len(full_reply.split()),
-                metadata_={"synthesis_method": synthesis_method},
+                metadata_={"synthesis_method": synthesis_method, **final_metadata},
             ))
             await db.commit()
 
@@ -338,21 +348,49 @@ async def list_models():
         result = _ollama.list()
         model_names = [m["name"] for m in (result.get("models") or [])]
         if model_names:
-            return {"models": model_names, "provider": "ollama", "healthy": True}
+            return {
+                "models": model_names,
+                "provider": "ollama",
+                "healthy": True,
+                "native_engine": {"name": "Nexus native", "healthy": True},
+            }
     except Exception:
         pass
-    return {"models": ["qwen3:8b", "llama3:8b"], "provider": "ollama", "healthy": False, "note": "Ollama not connected"}
+    return {
+        "models": [],
+        "provider": "ollama",
+        "healthy": False,
+        "native_engine": {"name": "Nexus native", "healthy": True},
+        "note": "Ollama is optional; native retrieval and synthesis remain available.",
+    }
 
 
 @router.get("/health")
 async def chat_health():
+    ollama_status = {"healthy": False, "optional": True}
     try:
-        from ai.providers.ollama import OllamaLLMProvider, LLMConfig
-        result = await OllamaLLMProvider(LLMConfig()).health_check()
-        return {
-            "status": "healthy" if result.get("healthy") else "unhealthy",
-            "llm": result,
-            "overall_healthy": result.get("healthy", False),
-        }
+        from ai.providers.ollama import LLMConfig, OllamaLLMProvider
+        result = await OllamaLLMProvider(LLMConfig(timeout=3.0)).health_check()
+        ollama_status = {**result, "optional": True}
     except Exception as exc:
-        return {"status": "unhealthy", "llm": {"healthy": False, "error": str(exc)}, "overall_healthy": False}
+        ollama_status["error"] = str(exc)
+    try:
+        async with get_db_context() as db:
+            await db.execute(select(1))
+        database_healthy = True
+        database_error = None
+    except Exception as exc:
+        logger.warning("native_engine_database_unavailable: %s", exc)
+        database_healthy = False
+        database_error = str(exc)
+    return {
+        "status": "healthy" if database_healthy else "degraded",
+        "native_engine": {
+            "name": "Nexus native",
+            "healthy": database_healthy,
+            "capabilities": ["keyword_search", "knowledge_graph", "grounded_synthesis"],
+            "database_error": database_error,
+        },
+        "llm": ollama_status,
+        "overall_healthy": database_healthy,
+    }

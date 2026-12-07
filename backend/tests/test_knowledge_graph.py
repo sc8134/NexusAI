@@ -300,15 +300,31 @@ class TestLLMExtractionFallback:
 
     @pytest.mark.asyncio
     async def test_hybrid_works_without_ollama(self):
-        with patch("services.knowledge_graph._extract_entities_llm", new_callable=AsyncMock) as mock_llm:
-            mock_llm.return_value = None
+        with patch(
+            "services.knowledge_graph._extract_entities_llm",
+            new_callable=AsyncMock,
+        ) as mock_llm:
             entities, rels = await extract_entities_hybrid(
                 "Python and FastAPI work well together on PostgreSQL."
             )
             assert isinstance(entities, list)
             assert isinstance(rels, list)
-            names = [e["name"].lower() for e in entities]
-            assert "python" in names
+            assert "python" in [e["name"].lower() for e in entities]
+            mock_llm.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_hybrid_llm_overlay_can_be_enabled_explicitly(self):
+        with patch(
+            "services.knowledge_graph._extract_entities_llm",
+            new_callable=AsyncMock,
+            return_value={"entities": [], "relationships": []},
+        ) as mock_llm:
+            await extract_entities_hybrid(
+                "Python and FastAPI work well together.",
+                enable_llm=True,
+            )
+
+        mock_llm.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
@@ -357,6 +373,99 @@ class TestKnowledgeGraphAPI:
             result = await get_entity_list(str(uuid4()))
 
             assert result == []
+
+    @pytest.mark.asyncio
+    async def test_build_knowledge_graph_persists_real_document_data(self, tmp_path, monkeypatch):
+        from sqlalchemy import select
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+        from core import database
+        from core.database import Base
+        from models import Chunk, Document, Entity, Relationship, User, Workspace
+
+        engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'knowledge_graph.db'}")
+        monkeypatch.setattr(
+            database,
+            "_session_maker",
+            async_sessionmaker(engine, expire_on_commit=False, autoflush=False),
+        )
+        monkeypatch.setattr(
+            "services.knowledge_graph._extract_entities_llm",
+            AsyncMock(return_value=None),
+        )
+
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+
+            content = (
+                "NexusAI uses Python and FastAPI. "
+                "PostgreSQL stores the document knowledge graph in San Francisco."
+            )
+            async with database.get_db_context() as db:
+                user = User(email="graph-test@example.com", password_hash="test")
+                db.add(user)
+                await db.flush()
+
+                workspace = Workspace(name="Graph test", owner_id=user.id)
+                db.add(workspace)
+                await db.flush()
+
+                document = Document(
+                    workspace_id=workspace.id,
+                    filename="architecture.md",
+                    original_filename="architecture.md",
+                    mime_type="text/markdown",
+                    file_size=len(content),
+                    file_hash="a" * 64,
+                    storage_path="architecture.md",
+                )
+                db.add(document)
+                await db.flush()
+                db.add(
+                    Chunk(
+                        document_id=document.id,
+                        workspace_id=workspace.id,
+                        content=content,
+                        chunk_index=0,
+                        token_count=len(content.split()),
+                    )
+                )
+                await db.flush()
+                workspace_id = str(workspace.id)
+
+            result = await build_knowledge_graph(workspace_id)
+
+            assert result["entities"] > 0
+            assert result["relationships"] > 0
+            entities = await get_entity_list(workspace_id)
+            python_entity = next(entity for entity in entities if entity["name"].lower() == "python")
+            assert python_entity["type"] == "technology"
+            assert python_entity["confidence"] > 0
+
+            graph = await get_graph_data(workspace_id)
+            assert graph["nodes"]
+            assert graph["edges"]
+            assert all("confidence" in edge for edge in graph["edges"])
+            assert any(edge["type"] == "depends_on" for edge in graph["edges"])
+            location = next(node for node in graph["nodes"] if node["name"].lower() == "san francisco")
+            assert location["type"] == "location"
+
+            async with database.get_db_context() as db:
+                persisted_entity = await db.get(Entity, python_entity["id"])
+                persisted_relationship = (
+                    await db.execute(
+                        select(Relationship).where(Relationship.workspace_id == workspace_id)
+                    )
+                ).scalars().first()
+
+            assert persisted_entity is not None
+            assert persisted_entity.entity_type == EntityType.TECHNOLOGY
+            assert persisted_entity.confidence > 0
+            assert persisted_relationship is not None
+            assert persisted_relationship.confidence > 0
+        finally:
+            await engine.dispose()
 
 
 # ---------------------------------------------------------------------------

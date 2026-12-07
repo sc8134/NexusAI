@@ -67,7 +67,7 @@ class SynthesizedAnswer:
     question_type: QuestionType
     evidence: list[EvidencePiece]
     citations: list[dict]  # Formatted for UI
-    synthesis_method: str  # "llm" or "structured"
+    synthesis_method: str  # "llm" or "native"
     tokens_used: int
     retrieval_latency_ms: float
     synthesis_latency_ms: float
@@ -78,6 +78,7 @@ class SynthesizedAnswer:
 class SynthesisConfig:
     """Configuration for cross-document synthesis."""
     # Retrieval
+    vector_search_type: str = "hybrid"
     max_documents: int = 5
     max_chunks_per_doc: int = 3
     max_total_chunks: int = 10
@@ -257,38 +258,51 @@ def synthesize_structured(
     """
     by_doc = organize_evidence_by_document(evidence)
     citations = []
+    document_groups = {
+        name: pieces
+        for name, pieces in by_doc.items()
+        if name != "Knowledge Graph" and pieces
+    }
+
+    if not document_groups and not by_doc.get("Knowledge Graph"):
+        return (
+            "I couldn't find supporting information for this question in the current workspace. "
+            "Add or process relevant documents, then try again.",
+            [],
+        )
+
+    def format_chunk(piece: EvidencePiece, limit: int) -> str:
+        content = piece.content.strip()
+        excerpt = content[:limit].rstrip()
+        if len(content) > limit:
+            excerpt += "..."
+        return f"  - {excerpt} [Chunk {piece.chunk_index}]"
+
+    def cite_chunk(piece: EvidencePiece) -> None:
+        citations.append({
+            "type": "document",
+            "document": piece.document_name,
+            "chunk_index": piece.chunk_index,
+            "score": round(piece.score, 3),
+        })
 
     parts = [f"**Question:** {query}\n"]
 
     if question_type == QuestionType.COMPARISON:
         parts.append("**Comparison across documents:**\n")
-        for doc_name, pieces in by_doc.items():
-            if doc_name == "Knowledge Graph":
-                continue
+        for doc_name, pieces in document_groups.items():
             parts.append(f"\n**{doc_name}:**")
             for p in pieces[:2]:  # Top 2 pieces per doc
-                parts.append(f"  - {p.content[:300]}...")
-                citations.append({
-                    "type": "document",
-                    "document": doc_name,
-                    "chunk_index": p.chunk_index,
-                    "score": round(p.score, 3),
-                })
+                parts.append(format_chunk(p, 300))
+                cite_chunk(p)
 
     elif question_type == QuestionType.AGGREGATION:
         parts.append("**Aggregated information from multiple sources:**\n")
-        for doc_name, pieces in by_doc.items():
-            if doc_name == "Knowledge Graph":
-                continue
+        for doc_name, pieces in document_groups.items():
             parts.append(f"\n**{doc_name}:**")
             for p in pieces[:3]:
-                parts.append(f"  - {p.content[:250]}...")
-                citations.append({
-                    "type": "document",
-                    "document": doc_name,
-                    "chunk_index": p.chunk_index,
-                    "score": round(p.score, 3),
-                })
+                parts.append(format_chunk(p, 250))
+                cite_chunk(p)
 
     elif question_type == QuestionType.RELATIONAL:
         parts.append("**Relationships and connections found:**\n")
@@ -304,51 +318,51 @@ def synthesize_structured(
                     "entity_type": p.entity_type,
                     "score": round(p.score, 3),
                 })
-        for doc_name, pieces in by_doc.items():
-            if doc_name == "Knowledge Graph":
-                continue
+        for doc_name, pieces in document_groups.items():
             parts.append(f"\n**{doc_name}:**")
             for p in pieces[:2]:
-                parts.append(f"  - {p.content[:250]}...")
-                citations.append({
-                    "type": "document",
-                    "document": doc_name,
-                    "chunk_index": p.chunk_index,
-                    "score": round(p.score, 3),
-                })
+                parts.append(format_chunk(p, 250))
+                cite_chunk(p)
 
     elif question_type == QuestionType.TIMELINE:
         parts.append("**Timeline / chronological information:**\n")
-        for doc_name, pieces in by_doc.items():
-            if doc_name == "Knowledge Graph":
-                continue
+        for doc_name, pieces in document_groups.items():
             parts.append(f"\n**{doc_name}:**")
             for p in pieces[:3]:
-                parts.append(f"  - {p.content[:250]}...")
-                citations.append({
-                    "type": "document",
-                    "document": doc_name,
-                    "chunk_index": p.chunk_index,
-                    "score": round(p.score, 3),
-                })
+                parts.append(format_chunk(p, 250))
+                cite_chunk(p)
+
+    elif question_type == QuestionType.SINGLE_SOURCE:
+        parts.append("**Relevant findings:**\n")
+        for doc_name, pieces in document_groups.items():
+            parts.append(f"\n**{doc_name}:**")
+            for p in pieces[:3]:
+                parts.append(format_chunk(p, 300))
+                cite_chunk(p)
 
     else:  # MULTI_SOURCE or fallback
         parts.append("**Information from multiple sources:**\n")
-        for doc_name, pieces in by_doc.items():
-            if doc_name == "Knowledge Graph":
-                continue
+        for doc_name, pieces in document_groups.items():
             parts.append(f"\n**{doc_name}:**")
             for p in pieces[:2]:
-                parts.append(f"  - {p.content[:250]}...")
+                parts.append(format_chunk(p, 250))
+                cite_chunk(p)
+
+    if question_type != QuestionType.RELATIONAL:
+        graph_pieces = by_doc.get("Knowledge Graph", [])
+        if graph_pieces:
+            parts.append("\n**Knowledge graph facts:**")
+            for piece in graph_pieces[:5]:
+                parts.append(f"  - {piece.content} [Entity: {piece.entity_name}]")
                 citations.append({
-                    "type": "document",
-                    "document": doc_name,
-                    "chunk_index": p.chunk_index,
-                    "score": round(p.score, 3),
+                    "type": "entity",
+                    "name": piece.entity_name,
+                    "entity_type": piece.entity_type,
+                    "score": round(piece.score, 3),
                 })
 
     # Add source summary
-    doc_count = len([d for d in by_doc.keys() if d != "Knowledge Graph"])
+    doc_count = len(document_groups)
     parts.append(f"\n\n*Sources: {doc_count} documents consulted*")
 
     return "\n".join(parts), citations
@@ -400,6 +414,21 @@ _SYNTHESIS_TEMPLATES = {
 - Common themes
 - Unique information per source""",
 }
+
+_RELATIONAL_LLM_MARKERS = (
+    "between", "relationship", "relate", "connect", "linked", "depends",
+    "impact", "affect", "data flow", "end-to-end", "end to end", "across",
+)
+
+
+def should_use_optional_llm(query: str, question_type: QuestionType) -> bool:
+    """Reserve Ollama generation for explicitly multi-source or relational work."""
+    if question_type == QuestionType.SINGLE_SOURCE:
+        return False
+    if question_type == QuestionType.RELATIONAL:
+        query_lower = query.lower()
+        return any(marker in query_lower for marker in _RELATIONAL_LLM_MARKERS)
+    return True
 
 
 async def synthesize_with_llm(
@@ -533,6 +562,7 @@ class CrossDocumentSynthesisService:
         # Step 2: Unified retrieval (vector + graph)
         retrieval_start = time.perf_counter()
         unified_cfg = UnifiedConfig(
+            vector_search_type=cfg.vector_search_type,
             max_chunks=cfg.max_total_chunks,
             max_graph_entities=cfg.max_graph_entities,
             vector_limit=cfg.max_total_chunks * 2,
@@ -563,23 +593,34 @@ class CrossDocumentSynthesisService:
         synthesis_start = time.perf_counter()
 
         llm_available = False
-        try:
-            # Quick health check
-            health = await self.llm_service.health_check()
-            llm_available = health.get("healthy", False)
-        except Exception:
-            llm_available = False
+        if cfg.enable_llm_synthesis and should_use_optional_llm(query, question_type):
+            try:
+                health = await asyncio.wait_for(self.llm_service.health_check(), timeout=3.0)
+                llm_available = health.get("healthy", False)
+            except Exception as exc:
+                logger.info("optional_llm_unavailable: %s", exc)
 
-        if cfg.enable_llm_synthesis and llm_available:
-            answer, citations, tokens = await synthesize_with_llm(
-                query=query,
-                question_type=question_type,
-                evidence=evidence,
-                target_entities=target_entities,
-                llm_service=self.llm_service,
-                config=cfg,
-            )
-            synthesis_method = "llm"
+        if llm_available:
+            try:
+                answer, citations, tokens = await synthesize_with_llm(
+                    query=query,
+                    question_type=question_type,
+                    evidence=evidence,
+                    target_entities=target_entities,
+                    llm_service=self.llm_service,
+                    config=cfg,
+                )
+                synthesis_method = "llm"
+            except Exception as exc:
+                logger.warning("optional_llm_synthesis_failed_using_native: %s", exc)
+                answer, citations = synthesize_structured(
+                    query=query,
+                    question_type=question_type,
+                    evidence=evidence,
+                    target_entities=target_entities,
+                )
+                tokens = 0
+                synthesis_method = "native"
         else:
             answer, citations = synthesize_structured(
                 query=query,
@@ -588,7 +629,7 @@ class CrossDocumentSynthesisService:
                 target_entities=target_entities,
             )
             tokens = 0
-            synthesis_method = "structured"
+            synthesis_method = "native"
 
         synthesis_latency = (time.perf_counter() - synthesis_start) * 1000
         total_latency = (time.perf_counter() - total_start) * 1000
@@ -634,6 +675,7 @@ class CrossDocumentSynthesisService:
         # Run retrieval and synthesis planning (non-streaming)
         question_type, confidence = classify_question(query)
         unified_cfg = UnifiedConfig(
+            vector_search_type=cfg.vector_search_type,
             max_chunks=cfg.max_total_chunks,
             max_graph_entities=cfg.max_graph_entities,
         )
@@ -646,13 +688,14 @@ class CrossDocumentSynthesisService:
         evidence = collect_evidence(unified_response, max_per_doc=cfg.max_chunks_per_doc)
         target_entities = extract_target_entities(query, unified_response.context)
 
-        # Check LLM availability
+        # Ollama is reserved for complex questions; native synthesis handles the rest.
         llm_available = False
-        try:
-            health = await self.llm_service.health_check()
-            llm_available = health.get("healthy", False)
-        except Exception:
-            pass
+        if cfg.enable_llm_synthesis and should_use_optional_llm(query, question_type):
+            try:
+                health = await asyncio.wait_for(self.llm_service.health_check(), timeout=3.0)
+                llm_available = health.get("healthy", False)
+            except Exception as exc:
+                logger.info("optional_llm_unavailable_for_stream: %s", exc)
 
         if not (cfg.enable_llm_synthesis and llm_available):
             # Fallback to structured - yield all at once
@@ -662,7 +705,13 @@ class CrossDocumentSynthesisService:
                 evidence=evidence,
                 target_entities=target_entities,
             )
-            yield {"content": answer, "done": True, "citations": citations}
+            yield {
+                "content": answer,
+                "done": True,
+                "citations": citations,
+                "question_type": question_type.value,
+                "synthesis_method": "native",
+            }
             return
 
         # Build streaming messages
@@ -702,27 +751,53 @@ Answer with inline citations."""
             max_tokens=cfg.max_synthesis_tokens,
         )
 
-        async for chunk in self.llm_service.stream_chat(messages, llm_config):
-            yield {
-                "content": chunk.content,
-                "done": chunk.done,
-                "question_type": question_type.value if not chunk.done else None,
-                "synthesis_method": "llm_stream" if not chunk.done else None,
-            }
-            if chunk.done:
-                # Final chunk: include citations
+        stream_started = False
+        try:
+            async for chunk in self.llm_service.stream_chat(messages, llm_config):
+                stream_started = stream_started or bool(chunk.content)
+                yield {
+                    "content": chunk.content,
+                    "done": chunk.done,
+                    "question_type": question_type.value if not chunk.done else None,
+                    "synthesis_method": "llm_stream" if not chunk.done else None,
+                }
+                if chunk.done:
+                    yield {
+                        "content": "",
+                        "done": True,
+                        "citations": [
+                            {"type": "entity", "name": p.entity_name, "entity_type": p.entity_type}
+                            for p in evidence if p.source_type == "entity" and p.entity_name
+                        ] + [
+                            {"type": "document", "document": p.document_name, "chunk_index": p.chunk_index}
+                            for p in evidence if p.source_type == "chunk"
+                        ],
+                    }
+                    return
+        except Exception as exc:
+            if stream_started:
+                logger.warning("optional_llm_stream_failed_after_output: %s", exc)
                 yield {
                     "content": "",
                     "done": True,
-                    "citations": [
-                        {"type": "entity", "name": p.entity_name, "entity_type": p.entity_type}
-                        for p in evidence if p.source_type == "entity" and p.entity_name
-                    ] + [
-                        {"type": "document", "document": p.document_name, "chunk_index": p.chunk_index}
-                        for p in evidence if p.source_type == "chunk"
-                    ],
+                    "error": "Optional Ollama generation failed after streaming began.",
                 }
-                break
+                return
+            logger.warning("optional_llm_stream_failed_using_native: %s", exc)
+
+        answer, citations = synthesize_structured(
+            query=query,
+            question_type=question_type,
+            evidence=evidence,
+            target_entities=target_entities,
+        )
+        yield {
+            "content": answer,
+            "done": True,
+            "citations": citations,
+            "question_type": question_type.value,
+            "synthesis_method": "native",
+        }
 
 
 # Singleton instance

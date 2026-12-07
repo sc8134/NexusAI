@@ -79,12 +79,13 @@ class Settings(BaseSettings):
     ]
 
     # AI Providers
-    # OLLAMA_BASE_URL is the only provider used in Phase 2.
-    # The keys below are reserved for future phases and are not used now.
+    # Native keyword and graph intelligence works without Ollama.
     OPENAI_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
     ANTHROPIC_API_KEY: Optional[str] = None
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_EMBEDDINGS_ENABLED: bool = False
+    OLLAMA_GRAPH_EXTRACTION_ENABLED: bool = False
 
     # Rate Limiting
     RATE_LIMIT_ENABLED: bool = True

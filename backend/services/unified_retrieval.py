@@ -127,27 +127,36 @@ class UnifiedRetrievalService:
         cfg = config or self.config
         total_start = time.perf_counter()
 
-        # Run vector search and graph retrieval in parallel
+        # Run vector search and graph retrieval concurrently.
         vector_task = self._vector_search(query, workspace_id, document_ids, cfg) if cfg.enable_vector else None
         graph_task = self._graph_retrieve(query, workspace_id, cfg) if cfg.enable_graph else None
 
-        vector_start = time.perf_counter()
-        vector_response = None
-        if vector_task:
+        async def run_vector_search():
+            if vector_task is None:
+                return None, 0.0
+            start = time.perf_counter()
             try:
-                vector_response = await vector_task
+                result = await vector_task
             except Exception as exc:
                 logger.warning("vector_search_failed: %s", exc)
-        vector_latency = (time.perf_counter() - vector_start) * 1000
+                result = None
+            return result, (time.perf_counter() - start) * 1000
 
-        graph_start = time.perf_counter()
-        graph_context = None
-        if graph_task:
+        async def run_graph_retrieval():
+            if graph_task is None:
+                return None, 0.0
+            start = time.perf_counter()
             try:
-                graph_context = await graph_task
+                result = await graph_task
             except Exception as exc:
                 logger.warning("graph_retrieve_failed: %s", exc)
-        graph_latency = (time.perf_counter() - graph_start) * 1000
+                result = None
+            return result, (time.perf_counter() - start) * 1000
+
+        (vector_response, vector_latency), (graph_context, graph_latency) = await asyncio.gather(
+            run_vector_search(),
+            run_graph_retrieval(),
+        )
 
         # Merge and rank
         merge_start = time.perf_counter()
@@ -274,26 +283,41 @@ class UnifiedRetrievalService:
             # BFS expansion
             frontier = list(seed_ids)
             visited = set(seed_ids)
+            seen_edges: set[tuple] = set()
 
             for hop in range(cfg.graph_hops):
                 next_frontier = []
                 for node_id in frontier:
                     # Outgoing edges
                     for edge in adj_out.get(node_id, []):
-                        if edge["target"] not in visited:
-                            visited.add(edge["target"])
-                            if edge["target"] in entity_by_id:
-                                expanded_entities[edge["target"]] = entity_by_id[edge["target"]]
+                        edge_key = (
+                            edge.get("id"),
+                            edge["source"],
+                            edge["target"],
+                            edge["type"],
+                        )
+                        if edge_key not in seen_edges and edge["target"] in entity_by_id:
+                            seen_edges.add(edge_key)
                             expanded_edges.append(edge)
+                        if edge["target"] in entity_by_id and edge["target"] not in visited:
+                            visited.add(edge["target"])
+                            expanded_entities[edge["target"]] = entity_by_id[edge["target"]]
                             next_frontier.append(edge["target"])
 
                     # Incoming edges
                     for edge in adj_in.get(node_id, []):
-                        if edge["source"] not in visited:
-                            visited.add(edge["source"])
-                            if edge["source"] in entity_by_id:
-                                expanded_entities[edge["source"]] = entity_by_id[edge["source"]]
+                        edge_key = (
+                            edge.get("id"),
+                            edge["source"],
+                            edge["target"],
+                            edge["type"],
+                        )
+                        if edge_key not in seen_edges and edge["source"] in entity_by_id:
+                            seen_edges.add(edge_key)
                             expanded_edges.append(edge)
+                        if edge["source"] in entity_by_id and edge["source"] not in visited:
+                            visited.add(edge["source"])
+                            expanded_entities[edge["source"]] = entity_by_id[edge["source"]]
                             next_frontier.append(edge["source"])
 
                 frontier = next_frontier

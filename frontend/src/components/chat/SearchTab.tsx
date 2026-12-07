@@ -148,8 +148,8 @@ export function SearchTab({ workspaceId }: SearchTabProps) {
                   onChange={(e) => setSearchType(e.target.value as any)}
                   className="px-2 py-1 border border-input rounded text-sm bg-background"
                 >
-                  <option value="hybrid">Hybrid</option>
-                  <option value="semantic">Semantic</option>
+                  <option value="hybrid">Hybrid (Nexus native + optional vectors)</option>
+                  <option value="semantic">Semantic (falls back to native if disabled)</option>
                   <option value="keyword">Keyword</option>
                 </select>
               </div>
@@ -196,7 +196,7 @@ export function SearchTab({ workspaceId }: SearchTabProps) {
           <CardTitle>Search Results</CardTitle>
           <CardDescription>
             {results 
-              ? `${results.total_found} results for "${results.query}" (${results.latency_ms.toFixed(0)}ms)`
+              ? `${results.total_found} results for "${results.query}" via ${results.search_type} search (${results.latency_ms.toFixed(0)}ms)`
               : 'Enter a query to search your documents'}
           </CardDescription>
         </CardHeader>

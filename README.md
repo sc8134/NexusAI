@@ -16,7 +16,7 @@
 
 NexusAI is a fully local, privacy-first Personal Intelligence Operating System. It turns your documents, code repositories, and knowledge into an intelligent, searchable, AI-powered workspace - with no cloud, no external APIs, and no data leaving your machine.
 
-Upload documents, search them semantically, chat with your knowledge, explore code repositories, discover entity relationships, and sync local folders - all running on your own hardware via Ollama.
+Upload documents, search them, chat with your knowledge, explore code repositories, discover entity relationships, and sync local folders. Nexus's native keyword, graph, and grounded-synthesis engine works without Ollama; Ollama is an optional enhancement for vector search and complex generation.
 
 ---
 
@@ -24,7 +24,7 @@ Upload documents, search them semantically, chat with your knowledge, explore co
 
 | Principle | Description |
 |-----------|-------------|
-| Local First | Runs entirely on your hardware via Ollama |
+| Local First | Native retrieval and reasoning run on your hardware; Ollama is optional |
 | Privacy First | No data leaves your machine |
 | Cost Free | No OpenAI, Gemini, or Anthropic keys required |
 | Intelligence First | Built to understand, not just store |
@@ -40,8 +40,8 @@ Upload documents, search them semantically, chat with your knowledge, explore co
 | Backend | FastAPI, Python 3.11+, SQLAlchemy 2.0, Alembic, Pydantic v2 |
 | Database | PostgreSQL 16 + pgvector (HNSW index for fast similarity search) |
 | Cache / Queue | Redis 7 + ARQ (async background workers) |
-| AI / Embeddings | Ollama with nomic-embed-text (768-dim), qwen3:8b, llama3, deepseek, phi |
-| Search | Hybrid search combining semantic cosine similarity, keyword pg_trgm, and RRF fusion |
+| AI / Embeddings | Native graph + keyword engine; optional Ollama embeddings and LLM synthesis |
+| Search | Native keyword + graph retrieval; optional vector search with RRF fusion |
 | Infrastructure | Docker, Docker Compose |
 
 ---
@@ -65,19 +65,19 @@ Upload documents, search them semantically, chat with your knowledge, explore co
 - Document parsing for PDF, DOCX, TXT, Markdown, CSV, and XLSX
 - Four chunking strategies: recursive structure-aware, fixed-size, markdown-header, sentence-boundary
 - Token counting via tiktoken (cl100k_base)
-- Embedding generation via Ollama nomic-embed-text at 768 dimensions, batched with retry
-- pgvector storage with HNSW index for approximate nearest-neighbour search
-- Semantic search, keyword search, and hybrid search with Reciprocal Rank Fusion
-- Background document processing pipeline (parse → chunk → embed → store) triggered automatically on upload
+- Native document indexing (parse → chunk → store) works without an AI service
+- Optional embedding generation via Ollama nomic-embed-text at 768 dimensions
+- Optional pgvector storage with HNSW index for approximate nearest-neighbour search
+- Native keyword retrieval; when enabled, semantic and keyword results fuse with Reciprocal Rank Fusion
 
 ---
 
 ### Phase 3 - AI Workspace
 **Status: Complete**
 
-- Ollama LLM integration (qwen3:8b default, llama3, deepseek-r1, phi3, mistral)
-- Full RAG pipeline: retrieve relevant chunks, build context, generate grounded responses
-- Streaming chat via Server-Sent Events
+- Native grounded synthesis for ordinary document questions, with source citations
+- Optional Ollama LLM synthesis for complex questions (qwen3:8b, llama3, deepseek-r1, phi3, mistral)
+- Streaming chat via Server-Sent Events, with native answers when Ollama is unavailable
 - Persistent conversation history
 - Source citations with document name and chunk number
 - Graceful fallback when Ollama is offline
@@ -194,7 +194,7 @@ The system runs in two modes controlled by a single environment variable:
 
 ```
 APP_MODE=mock    # default - no DB, Redis, or Ollama needed
-APP_MODE=real    # PostgreSQL + pgvector + Ollama
+APP_MODE=real    # PostgreSQL required; Ollama remains optional
 ```
 
 Every route tries the real DB path first. If the DB is unavailable it falls back to in-memory mock data automatically - the app never hard-crashes. Switch modes by editing `.env` and restarting the backend.
@@ -203,9 +203,9 @@ Every route tries the real DB path first. If the DB is unavailable it falls back
 |---------|-----------|-----------|
 | Auth | Dev bypass (no login needed) | JWT + HttpOnly cookies |
 | Database | In-memory store | PostgreSQL 16 + pgvector |
-| Document processing | Instant mock indexing | Full parse → chunk → embed → store |
-| Vector search | Canned results | HNSW semantic + keyword + hybrid |
-| AI chat | Fallback message | Ollama RAG pipeline |
+| Document processing | Instant mock indexing | Full parse → chunk → store; optional embeddings |
+| Vector search | Canned results | Native keyword + graph; optional HNSW vector fusion |
+| AI chat | Fallback message | Native grounded synthesis; optional Ollama for complex questions |
 | Knowledge graph | Pre-seeded demo graph | Extracted from real document chunks |
 | File storage | No files saved | Local disk under `./storage` |
 
@@ -241,16 +241,15 @@ npm run dev
 
 Open **http://localhost:5173** - no database, no Ollama, no configuration needed.
 
-### Enable Real AI Chat
+### Optional Ollama Enhancement
 
 ```bash
-# Install and start Ollama
-ollama pull nomic-embed-text
+# Install and start Ollama only if you want its optional model features
 ollama pull qwen3:8b
 ollama serve
 ```
 
-Restart the backend. Chat will automatically use the live LLM.
+Nexus chat and native retrieval work without this step. For optional vector embeddings, set `OLLAMA_EMBEDDINGS_ENABLED=true` in `backend/.env` and pull `nomic-embed-text`. Complex questions can use the Ollama chat model when it is available; otherwise Nexus answers from retrieved documents and graph evidence.
 
 ### Run with Full Infrastructure (Docker)
 
@@ -350,14 +349,14 @@ nexus-ai/
 ### Chat
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/v1/chat` | Send message, get RAG response |
-| `POST` | `/api/v1/chat/stream` | Streaming SSE response |
+| `POST` | `/api/v1/chat` | Send message, get native grounded response or optional Ollama synthesis |
+| `POST` | `/api/v1/chat/stream` | Streaming SSE response with native fallback |
 | `GET` | `/api/v1/chat/conversations` | List conversations |
 | `POST` | `/api/v1/chat/conversations` | Create conversation |
 | `GET` | `/api/v1/chat/conversations/{id}` | Get conversation with messages |
 | `DELETE` | `/api/v1/chat/conversations/{id}` | Delete conversation |
 | `GET` | `/api/v1/chat/models` | List available Ollama models |
-| `GET` | `/api/v1/chat/health` | LLM and embedding health check |
+| `GET` | `/api/v1/chat/health` | Native engine health and optional LLM status |
 
 ### Repositories
 | Method | Endpoint | Description |
@@ -454,6 +453,8 @@ REDIS_URL=redis://localhost:6379/0
 
 # AI
 OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_EMBEDDINGS_ENABLED=false  # Set true to enable optional Ollama vectors
+OLLAMA_GRAPH_EXTRACTION_ENABLED=false  # Set true for the optional Ollama graph overlay
 
 # Storage
 STORAGE_LOCAL_PATH=./storage

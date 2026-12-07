@@ -32,6 +32,7 @@ class TestSearchConfig:
         assert config.keyword_weight == 0.3
         assert config.enable_rerank is True
         assert config.rerank_top_k == 50
+        assert config.enable_semantic is False
     
     def test_custom_config(self):
         """Test custom configuration."""
@@ -74,7 +75,7 @@ class TestVectorSearchService:
     def search_service(self, mock_embedding_service):
         """Create search service with mock embedding."""
         return VectorSearchService(
-            config=SearchConfig(),
+            config=SearchConfig(enable_semantic=True),
             embedding_service=mock_embedding_service,
         )
     
@@ -268,7 +269,7 @@ class TestSearchIntegration:
     @pytest.mark.asyncio
     async def test_search_type_routing(self):
         """Test that search method routes to correct handler."""
-        service = get_vector_search_service()
+        service = VectorSearchService(config=SearchConfig(enable_semantic=True))
         
         # Mock the individual search methods
         service.semantic_search = AsyncMock(return_value=SearchResponse(
@@ -371,3 +372,117 @@ class TestVectorSearchDatabase:
         assert stats["embedding_coverage"] == 100/150
         assert len(stats["indexes"]) == 1
         assert stats["embedding_dimensions"] == 768
+
+
+class TestNativeHybridSearch:
+    """Ollama-free search coverage for the native retrieval path."""
+
+    def test_native_bm25_prefers_chunks_matching_multiple_query_terms(self):
+        from services.vector_search import _bm25_scores
+
+        scores = _bm25_scores(
+            "postgresql index",
+            [
+                "PostgreSQL uses a vector index for similarity search.",
+                "PostgreSQL stores the workspace metadata.",
+                "The index contains unrelated records and a long description " * 3,
+            ],
+        )
+
+        assert scores[0] > scores[1]
+        assert scores[0] > scores[2]
+
+    @pytest.mark.asyncio
+    async def test_default_hybrid_search_skips_semantic_provider(self):
+        service = VectorSearchService(
+            config=SearchConfig(enable_semantic=False),
+            embedding_service=MagicMock(),
+        )
+        doc = Document(id=uuid4(), original_filename="local.txt")
+        chunk = Chunk(id=uuid4(), document_id=doc.id, content="Nexus uses a knowledge graph.")
+        keyword_result = SearchResult(
+            chunk=chunk,
+            document=doc,
+            score=0.8,
+            search_type="keyword",
+            rank=1,
+        )
+        service.keyword_search = AsyncMock(return_value=SearchResponse(
+            results=[keyword_result],
+            total_found=1,
+            query="knowledge graph",
+            search_type="keyword",
+            latency_ms=2,
+        ))
+        service.semantic_search = AsyncMock(side_effect=AssertionError("must not call Ollama"))
+
+        response = await service.hybrid_search(
+            query="knowledge graph",
+            workspace_id=uuid4(),
+            limit=5,
+        )
+
+        assert response.search_type == "keyword"
+        assert response.results == [keyword_result]
+        assert response.results[0].search_type == "keyword"
+        service.semantic_search.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_semantic_failure_keeps_keyword_results(self):
+        service = VectorSearchService(
+            config=SearchConfig(enable_semantic=True),
+            embedding_service=MagicMock(),
+        )
+        doc = Document(id=uuid4(), original_filename="local.txt")
+        chunk = Chunk(id=uuid4(), document_id=doc.id, content="Nexus uses a knowledge graph.")
+        keyword_result = SearchResult(
+            chunk=chunk,
+            document=doc,
+            score=0.8,
+            search_type="keyword",
+            rank=1,
+        )
+        service.semantic_search = AsyncMock(side_effect=RuntimeError("Ollama offline"))
+        service.keyword_search = AsyncMock(return_value=SearchResponse(
+            results=[keyword_result],
+            total_found=1,
+            query="knowledge graph",
+            search_type="keyword",
+            latency_ms=2,
+        ))
+
+        response = await service.hybrid_search(
+            query="knowledge graph",
+            workspace_id=uuid4(),
+            limit=5,
+        )
+
+        assert len(response.results) == 1
+        assert response.results[0].chunk.id == chunk.id
+        assert response.search_type == "keyword"
+        assert response.results[0].search_type == "keyword"
+
+    @pytest.mark.asyncio
+    async def test_semantic_request_falls_back_to_native_keyword_search(self):
+        service = VectorSearchService(
+            config=SearchConfig(enable_semantic=False),
+            embedding_service=MagicMock(),
+        )
+        service.keyword_search = AsyncMock(return_value=SearchResponse(
+            results=[],
+            total_found=0,
+            query="nexus",
+            search_type="keyword",
+            latency_ms=1,
+        ))
+        service.semantic_search = AsyncMock(side_effect=AssertionError("must not call Ollama"))
+
+        response = await service.search(
+            query="nexus",
+            workspace_id=uuid4(),
+            search_type="semantic",
+        )
+
+        assert response.search_type == "keyword"
+        service.keyword_search.assert_awaited_once()
+        service.semantic_search.assert_not_awaited()

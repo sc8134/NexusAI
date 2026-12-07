@@ -18,6 +18,7 @@ from core.database import Base, GUID as UUID, JSONType as JSONB
 class EntityType(str, enum.Enum):
     PERSON = "person"
     ORGANIZATION = "organization"
+    LOCATION = "location"
     PROJECT = "project"
     CONCEPT = "concept"
     TECHNOLOGY = "technology"
@@ -53,10 +54,17 @@ class Entity(Base):
     )
     name: Mapped[str] = mapped_column(String(500), nullable=False)
     entity_type: Mapped[EntityType] = mapped_column(
-        Enum(EntityType, native_enum=False), default=EntityType.OTHER, nullable=False
+        Enum(
+            EntityType,
+            native_enum=False,
+            values_callable=lambda enum_type: [member.value for member in enum_type],
+        ),
+        default=EntityType.OTHER,
+        nullable=False,
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     frequency: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=0.7, nullable=False)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
@@ -94,9 +102,16 @@ class Relationship(Base):
         UUID(as_uuid=True), ForeignKey("kg_entities.id", ondelete="CASCADE"), nullable=False
     )
     relationship_type: Mapped[RelationshipType] = mapped_column(
-        Enum(RelationshipType, native_enum=False), default=RelationshipType.RELATED_TO, nullable=False
+        Enum(
+            RelationshipType,
+            native_enum=False,
+            values_callable=lambda enum_type: [member.value for member in enum_type],
+        ),
+        default=RelationshipType.RELATED_TO,
+        nullable=False,
     )
     weight: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=0.6, nullable=False)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False

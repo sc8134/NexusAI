@@ -7,6 +7,7 @@ Covers:
 - Merged ranking behavior
 - Mock mode fallback
 """
+import asyncio
 import pytest
 from dataclasses import dataclass, field
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -148,6 +149,43 @@ class TestUnifiedRetrievalService:
         assert isinstance(response, UnifiedResponse)
         assert response.context.chunks == []
 
+    @pytest.mark.asyncio
+    async def test_vector_and_graph_retrieval_run_concurrently(
+        self, unified_service, mock_vector_search, workspace_id
+    ):
+        graph_started = asyncio.Event()
+        vector_observed_graph = False
+
+        async def search(**kwargs):
+            nonlocal vector_observed_graph
+            try:
+                await asyncio.wait_for(graph_started.wait(), timeout=0.5)
+                vector_observed_graph = True
+            except asyncio.TimeoutError:
+                pass
+            return SearchResponse(
+                results=[],
+                total_found=0,
+                query="Python",
+                search_type="hybrid",
+                latency_ms=0,
+            )
+
+        async def retrieve_graph(*args, **kwargs):
+            graph_started.set()
+            return GraphContext(entities=[], relationships=[], seed_entities=[])
+
+        mock_vector_search.search.side_effect = search
+        unified_service._graph_retrieve = retrieve_graph
+
+        await unified_service.retrieve(
+            query="Python",
+            workspace_id=workspace_id,
+            config=UnifiedConfig(enable_graph=True, enable_vector=True),
+        )
+
+        assert vector_observed_graph
+
     # ── Graph expansion path tests ────────────────────────────────────────────
 
     @pytest.mark.asyncio
@@ -186,6 +224,40 @@ class TestUnifiedRetrievalService:
             assert len(response.context.graph.relationships) >= 1
             assert "Python" in response.context.graph.seed_entities
             assert "FastAPI" in response.context.graph.seed_entities
+
+    @pytest.mark.asyncio
+    async def test_graph_keeps_relationship_between_seed_entities(
+        self, unified_service, mock_vector_search, workspace_id
+    ):
+        config = UnifiedConfig(enable_graph=True, enable_vector=False, graph_hops=1)
+
+        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+            mock_get_entities.return_value = [
+                {"id": "e1", "name": "Python", "type": "technology", "confidence": 0.9, "frequency": 10},
+                {"id": "e2", "name": "FastAPI", "type": "technology", "confidence": 0.85, "frequency": 8},
+            ]
+            mock_get_graph.return_value = {
+                "nodes": [],
+                "edges": [
+                    {
+                        "id": "r1",
+                        "source": "e1",
+                        "target": "e2",
+                        "type": "depends_on",
+                        "confidence": 0.9,
+                    },
+                ],
+            }
+
+            response = await unified_service.retrieve(
+                query="Python FastAPI",
+                workspace_id=workspace_id,
+                config=config,
+            )
+
+        assert len(response.context.graph.relationships) == 1
+        assert response.context.graph.relationships[0]["type"] == "depends_on"
 
     @pytest.mark.asyncio
     async def test_graph_multi_hop_expansion(self, unified_service, mock_vector_search, workspace_id):

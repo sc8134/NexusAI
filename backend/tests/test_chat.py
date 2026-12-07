@@ -10,8 +10,10 @@ os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test.db")
 import pytest
 import pytest_asyncio
 from dataclasses import dataclass, field
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 from typing import Optional
+from uuid import UUID
 
 import httpx
 from httpx import AsyncClient, ASGITransport
@@ -37,6 +39,10 @@ class MockSearchResult:
     document: MockDocument
     score: float
     rank: int
+
+
+TEST_USER_ID = UUID("00000000-0000-0000-0000-000000000001")
+TEST_WORKSPACE_ID = UUID("00000000-0000-0000-0000-000000000002")
 
 
 # ── TestContextBuilding ───────────────────────────────────────────────────────
@@ -180,28 +186,66 @@ def anyio_backend():
 
 
 @pytest_asyncio.fixture
-async def client():
-    """AsyncClient backed by the FastAPI app with a clean mock store."""
-    import mock.store as store
-    store.conversations.clear()
-    store.messages.clear()
+async def client(tmp_path, monkeypatch):
+    """AsyncClient backed by an isolated SQLite database."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from core import database
+    from core.database import Base
+    from models import User, Workspace
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'chat_test.db'}")
+    monkeypatch.setattr(
+        database,
+        "_session_maker",
+        async_sessionmaker(engine, expire_on_commit=False, autoflush=False),
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+
+    async with database.get_db_context() as db:
+        db.add(User(
+            id=TEST_USER_ID,
+            email="chat-test@example.com",
+            password_hash="test",
+        ))
+        db.add(Workspace(
+            id=TEST_WORKSPACE_ID,
+            name="Chat test",
+            owner_id=TEST_USER_ID,
+        ))
+
+    fake_synthesis = MagicMock()
+    fake_synthesis.synthesize = AsyncMock(return_value=SimpleNamespace(
+        answer="Deterministic test answer",
+        question_type=SimpleNamespace(value="single_source"),
+        synthesis_method="test",
+        tokens_used=3,
+    ))
+    monkeypatch.setattr(
+        "services.cross_doc_synthesis.get_cross_doc_synthesis_service",
+        lambda **kwargs: fake_synthesis,
+    )
 
     from main import create_app
     app = create_app()
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app),
-        base_url="http://test",
-    ) as ac:
-        yield ac
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as ac:
+            yield ac
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
-class TestChatRoutesMock:
+class TestChatRoutes:
     async def test_create_conversation(self, client):
         resp = await client.post(
             "/api/v1/chat/conversations",
-            json={"title": "Test", "workspace_id": "ws-1"},
+            json={"title": "Test", "workspace_id": str(TEST_WORKSPACE_ID)},
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -211,9 +255,9 @@ class TestChatRoutesMock:
         # Create one first
         await client.post(
             "/api/v1/chat/conversations",
-            json={"title": "Test", "workspace_id": "ws-1"},
+            json={"title": "Test", "workspace_id": str(TEST_WORKSPACE_ID)},
         )
-        resp = await client.get("/api/v1/chat/conversations?workspace_id=ws-1")
+        resp = await client.get(f"/api/v1/chat/conversations?workspace_id={TEST_WORKSPACE_ID}")
         assert resp.status_code == 200
         data = resp.json()
         assert "conversations" in data
@@ -222,7 +266,7 @@ class TestChatRoutesMock:
     async def test_get_conversation(self, client):
         create_resp = await client.post(
             "/api/v1/chat/conversations",
-            json={"title": "Test", "workspace_id": "ws-1"},
+            json={"title": "Test", "workspace_id": str(TEST_WORKSPACE_ID)},
         )
         cid = create_resp.json()["id"]
         resp = await client.get(f"/api/v1/chat/conversations/{cid}")
@@ -233,7 +277,7 @@ class TestChatRoutesMock:
     async def test_delete_conversation(self, client):
         create_resp = await client.post(
             "/api/v1/chat/conversations",
-            json={"title": "To delete", "workspace_id": "ws-1"},
+            json={"title": "To delete", "workspace_id": str(TEST_WORKSPACE_ID)},
         )
         cid = create_resp.json()["id"]
         resp = await client.delete(f"/api/v1/chat/conversations/{cid}")
@@ -242,7 +286,7 @@ class TestChatRoutesMock:
     async def test_chat_mock_response(self, client):
         resp = await client.post(
             "/api/v1/chat",
-            json={"message": "hello", "workspace_id": "ws-1"},
+            json={"message": "hello", "workspace_id": str(TEST_WORKSPACE_ID)},
         )
         assert resp.status_code == 200
         data = resp.json()

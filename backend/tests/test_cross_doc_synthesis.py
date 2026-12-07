@@ -283,7 +283,7 @@ class TestEvidenceCollection:
 # ── Structured Synthesis Tests ────────────────────────────────────────────
 
 class TestStructuredSynthesis:
-    """Tests for structured (no-LLM) synthesis."""
+    """Tests for native (no-LLM) synthesis."""
 
     def test_comparison_synthesis(self):
         """Comparison synthesis should show side-by-side."""
@@ -362,6 +362,17 @@ class TestStructuredSynthesis:
         assert "Timeline" in answer
         assert "2023" in answer
         assert "2024" in answer
+
+    def test_no_evidence_returns_clear_answer(self):
+        answer, citations = synthesize_structured(
+            query="What does this workspace say about authentication?",
+            question_type=QuestionType.SINGLE_SOURCE,
+            evidence=[],
+            target_entities=[],
+        )
+
+        assert "couldn't find supporting information" in answer
+        assert citations == []
 
 
 # ── CrossDocumentSynthesisService Tests ─────────────────────────────────────
@@ -447,8 +458,8 @@ class TestCrossDocumentSynthesisService:
         assert result.tokens_used > 0
 
     @pytest.mark.asyncio
-    async def test_structured_fallback_when_no_llm(self, synthesis_service, mock_unified_retrieval, mock_llm_service, workspace_id, sample_unified_response):
-        """Test structured synthesis when LLM is unavailable."""
+    async def test_native_fallback_when_no_llm(self, synthesis_service, mock_unified_retrieval, mock_llm_service, workspace_id, sample_unified_response):
+        """Native synthesis remains available when Ollama is unavailable."""
         mock_unified_retrieval.retrieve.return_value = sample_unified_response
         mock_llm_service.health_check.return_value = {"healthy": False}
 
@@ -460,9 +471,63 @@ class TestCrossDocumentSynthesisService:
             config=config,
         )
 
-        assert result.synthesis_method == "structured"
+        assert result.synthesis_method == "native"
         assert len(result.answer) > 0
         assert len(result.citations) > 0
+
+    @pytest.mark.asyncio
+    async def test_single_source_uses_native_engine_without_checking_ollama(
+        self, synthesis_service, mock_unified_retrieval, mock_llm_service,
+        workspace_id, sample_unified_response,
+    ):
+        mock_unified_retrieval.retrieve.return_value = sample_unified_response
+
+        result = await synthesis_service.synthesize(
+            query="How does JWT work?",
+            workspace_id=workspace_id,
+        )
+
+        assert result.synthesis_method == "native"
+        assert result.question_type == QuestionType.RELATIONAL
+        mock_llm_service.health_check.assert_not_awaited()
+        mock_llm_service.chat.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_failed_optional_llm_generation_falls_back_to_native(
+        self, synthesis_service, mock_unified_retrieval, mock_llm_service,
+        workspace_id, sample_unified_response,
+    ):
+        mock_unified_retrieval.retrieve.return_value = sample_unified_response
+        mock_llm_service.health_check.return_value = {"healthy": True}
+        mock_llm_service.chat.side_effect = RuntimeError("Ollama stopped")
+
+        result = await synthesis_service.synthesize(
+            query="How does authentication work across the system?",
+            workspace_id=workspace_id,
+        )
+
+        assert result.synthesis_method == "native"
+        assert "JWT" in result.answer
+        assert result.citations
+
+    @pytest.mark.asyncio
+    async def test_native_stream_does_not_require_ollama(
+        self, synthesis_service, mock_unified_retrieval, mock_llm_service,
+        workspace_id, sample_unified_response,
+    ):
+        mock_unified_retrieval.retrieve.return_value = sample_unified_response
+
+        events = [
+            event async for event in synthesis_service.stream_synthesize(
+                query="What does JWT do?",
+                workspace_id=workspace_id,
+            )
+        ]
+
+        assert len(events) == 1
+        assert events[0]["done"] is True
+        assert events[0]["synthesis_method"] == "native"
+        mock_llm_service.health_check.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_question_type_detection(self, synthesis_service, mock_unified_retrieval, mock_llm_service, workspace_id, sample_unified_response):

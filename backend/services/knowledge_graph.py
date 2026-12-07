@@ -20,6 +20,7 @@ from collections import defaultdict
 from typing import Optional
 from uuid import UUID
 
+from core.config import settings
 from core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -429,7 +430,10 @@ def _merge_rule_and_llm(
     return list(merged.values()), llm_rels
 
 
-async def extract_entities_hybrid(text: str) -> tuple[list[dict], list[dict]]:
+async def extract_entities_hybrid(
+    text: str,
+    enable_llm: Optional[bool] = None,
+) -> tuple[list[dict], list[dict]]:
     """
     Full hybrid extraction: rule-based baseline + optional LLM overlay.
 
@@ -437,7 +441,12 @@ async def extract_entities_hybrid(text: str) -> tuple[list[dict], list[dict]]:
     Callers should use this when richer extraction is desired.
     """
     rule_entities = extract_entities_from_text(text)
-    llm_result = await _extract_entities_llm(text)
+    llm_enabled = (
+        settings.OLLAMA_GRAPH_EXTRACTION_ENABLED
+        if enable_llm is None
+        else enable_llm
+    )
+    llm_result = await _extract_entities_llm(text) if llm_enabled else None
     entities, llm_rels = _merge_rule_and_llm(rule_entities, llm_result)
 
     if llm_rels:

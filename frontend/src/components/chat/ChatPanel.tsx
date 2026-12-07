@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { chatApi, conversationApi } from '../../services/api'
@@ -108,7 +108,10 @@ export function ChatPanel({ workspaceId, initialConversationId }: ChatProps) {
   // Derived data: must be declared before effects that use them
   const conversations = conversationsData?.data?.conversations || []
   const convData = currentConversation?.data
-  const convMessages: Message[] = convData?.messages || []
+  const convMessages: Message[] = useMemo(
+    () => convData?.messages || [],
+    [convData?.messages],
+  )
   const convTitle: string = convData?.conversation?.title || 'Loading...'
 
   useEffect(() => {
@@ -461,8 +464,8 @@ export function ChatPanel({ workspaceId, initialConversationId }: ChatProps) {
                   onChange={(e) => setSearchType(e.target.value)}
                   className="mt-1 w-full px-3 py-2 border border-input rounded-md bg-background text-sm"
                 >
-                  <option value="hybrid">Hybrid (Semantic + Keyword)</option>
-                  <option value="semantic">Semantic Only</option>
+                  <option value="hybrid">Hybrid (Nexus native + optional vectors)</option>
+                  <option value="semantic">Semantic (native fallback when disabled)</option>
                   <option value="keyword">Keyword Only</option>
                 </select>
               </div>

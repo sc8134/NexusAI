@@ -7,6 +7,8 @@ import asyncio
 import json
 import logging
 import math
+import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Optional
 from uuid import UUID
@@ -23,6 +25,55 @@ from models.document import Document
 from services.embeddings import get_embedding_service, EmbeddingService
 
 logger = get_logger(__name__)
+
+_SEARCH_STOP_WORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "does", "for",
+    "from", "how", "in", "is", "it", "of", "on", "or", "that", "the", "this",
+    "to", "was", "what", "when", "where", "which", "who", "why", "with",
+}
+
+
+def _search_tokens(text_value: str) -> list[str]:
+    return [
+        token
+        for token in re.findall(r"[a-z0-9_]+", text_value.lower())
+        if token not in _SEARCH_STOP_WORDS
+    ]
+
+
+def _bm25_scores(query: str, documents: list[str]) -> list[float]:
+    """Rank candidate text locally using BM25 without an embedding model."""
+    query_terms = set(_search_tokens(query))
+    tokenized_documents = [_search_tokens(document) for document in documents]
+    if not query_terms or not tokenized_documents:
+        return [0.0] * len(documents)
+
+    average_length = sum(map(len, tokenized_documents)) / len(tokenized_documents) or 1.0
+    document_frequency = {
+        term: sum(term in tokens for tokens in tokenized_documents)
+        for term in query_terms
+    }
+    scores = []
+    for tokens in tokenized_documents:
+        term_frequency = Counter(tokens)
+        score = 0.0
+        for term in query_terms:
+            frequency = term_frequency[term]
+            if not frequency:
+                continue
+            inverse_document_frequency = math.log(
+                1 + (len(tokenized_documents) - document_frequency[term] + 0.5)
+                / (document_frequency[term] + 0.5)
+            )
+            length_normalization = 1.5 * (
+                1 - 0.75 + 0.75 * len(tokens) / average_length
+            )
+            score += inverse_document_frequency * (
+                frequency * (1.5 + 1) / (frequency + length_normalization)
+            )
+        scores.append(score)
+    return scores
+
 
 # Check if pgvector is available
 is_sqlite = settings.DATABASE_URL.startswith("sqlite")
@@ -56,6 +107,7 @@ class SearchConfig:
     # Reranking
     enable_rerank: bool = True
     rerank_top_k: int = 50  # Fetch more for reranking
+    enable_semantic: bool = False  # Ollama embeddings are an optional enhancement
 
 
 @dataclass
@@ -111,7 +163,9 @@ class VectorSearchService:
         config: Optional[SearchConfig] = None,
         embedding_service: Optional[EmbeddingService] = None
     ):
-        self.config = config or SearchConfig()
+        self.config = config or SearchConfig(
+            enable_semantic=settings.OLLAMA_EMBEDDINGS_ENABLED
+        )
         self.embedding_service = embedding_service or get_embedding_service()
     
     async def semantic_search(
@@ -314,6 +368,15 @@ class VectorSearchService:
         """
         import time
         start_time = time.perf_counter()
+        search_terms = _search_tokens(query)
+        if not search_terms:
+            return SearchResponse(
+                results=[],
+                total_found=0,
+                query=query,
+                search_type="keyword",
+                latency_ms=0.0,
+            )
         
         async with get_db_context() as session:
             if HAS_PGVECTOR and not is_sqlite:
@@ -330,7 +393,6 @@ class VectorSearchService:
                 )
             else:
                 # Simple keyword search for SQLite using LIKE
-                search_terms = query.lower().split()
                 conditions = []
                 for term in search_terms:
                     conditions.append(func.lower(Chunk.content).like(f"%{term}%"))
@@ -352,35 +414,45 @@ class VectorSearchService:
             if HAS_PGVECTOR and not is_sqlite:
                 stmt = stmt.order_by(text("sim DESC"))
             
-            stmt = stmt.limit(min(limit, self.config.max_limit))
+            candidate_limit = min(
+                max(limit, self.config.rerank_top_k),
+                self.config.max_limit,
+            )
+            stmt = stmt.limit(candidate_limit)
             
             result = await session.execute(stmt)
             rows = result.all()
             
-            search_results = []
+            raw_results = []
             if HAS_PGVECTOR and not is_sqlite:
-                for rank, (chunk, document, similarity) in enumerate(rows, 1):
-                    search_results.append(SearchResult(
+                for chunk, document, similarity in rows:
+                    raw_results.append(SearchResult(
                         chunk=chunk,
                         document=document,
-                        score=float(similarity),
+                        score=max(0.0, float(similarity)),
                         search_type="keyword",
-                        rank=rank,
+                        rank=0,
                     ))
             else:
-                # Simple scoring based on term frequency for SQLite
-                for rank, (chunk, document) in enumerate(rows, 1):
-                    # Score based on how many terms match
-                    content_lower = chunk.content.lower()
-                    matching_terms = sum(1 for term in query.lower().split() if term in content_lower)
-                    score = matching_terms / len(query.lower().split()) if query.lower().split() else 0
-                    search_results.append(SearchResult(
+                for chunk, document in rows:
+                    raw_results.append(SearchResult(
                         chunk=chunk,
                         document=document,
-                        score=score,
+                        score=0.0,
                         search_type="keyword",
-                        rank=rank,
+                        rank=0,
                     ))
+
+            bm25_scores = _bm25_scores(
+                query,
+                [result.chunk.content for result in raw_results],
+            )
+            for result, score in zip(raw_results, bm25_scores):
+                result.score += score
+            raw_results.sort(key=lambda result: result.score, reverse=True)
+            search_results = raw_results[:min(limit, self.config.max_limit)]
+            for rank, result in enumerate(search_results, 1):
+                result.rank = rank
         
         total_latency = (time.perf_counter() - start_time) * 1000
         
@@ -422,30 +494,71 @@ class VectorSearchService:
         import time
         start_time = time.perf_counter()
         
+        # Native keyword retrieval is the default; Ollama-backed vectors are optional.
+        if not self.config.enable_semantic:
+            keyword_response = await self.keyword_search(
+                query=query,
+                workspace_id=workspace_id,
+                limit=min(limit, self.config.max_limit),
+                document_ids=document_ids,
+            )
+            for rank, result in enumerate(keyword_response.results, 1):
+                result.rank = rank
+                result.search_type = "keyword"
+            return SearchResponse(
+                results=keyword_response.results,
+                total_found=keyword_response.total_found,
+                query=query,
+                search_type="keyword",
+                latency_ms=keyword_response.latency_ms,
+            )
+
         # Get more results for fusion
         fetch_limit = min(limit * 3, self.config.rerank_top_k)
         
-        # Run both searches in parallel
+        # Keep keyword retrieval useful when the optional embedding service is down.
         semantic_task = self.semantic_search(
             query=query,
             workspace_id=workspace_id,
             limit=fetch_limit,
             document_ids=document_ids,
         )
-        keyword_task = self.keyword_search(
-            query=query,
-            workspace_id=workspace_id,
-            limit=fetch_limit,
-            document_ids=document_ids,
+        semantic_response, keyword_response = await asyncio.gather(
+            semantic_task,
+            self.keyword_search(
+                query=query,
+                workspace_id=workspace_id,
+                limit=fetch_limit,
+                document_ids=document_ids,
+            ),
+            return_exceptions=True,
         )
-        
-        semantic_response, keyword_response = await asyncio.gather(semantic_task, keyword_task)
+
+        if isinstance(semantic_response, BaseException):
+            if isinstance(semantic_response, asyncio.CancelledError):
+                raise semantic_response
+            logger.warning("semantic_search_unavailable_using_keyword: %s", semantic_response)
+            semantic_response = None
+        if isinstance(keyword_response, BaseException):
+            if isinstance(keyword_response, asyncio.CancelledError):
+                raise keyword_response
+            logger.warning("keyword_search_unavailable: %s", keyword_response)
+            keyword_response = None
+        if semantic_response is None and keyword_response is None:
+            raise RuntimeError("Both semantic and keyword search failed")
         
         # Fuse results using RRF
         fused_results = self._reciprocal_rank_fusion(
-            semantic_response.results,
-            keyword_response.results,
+            semantic_response.results if semantic_response else [],
+            keyword_response.results if keyword_response else [],
             k=60,  # RRF parameter
+        )
+        actual_search_type = (
+            "hybrid"
+            if semantic_response is not None and keyword_response is not None
+            else "semantic"
+            if semantic_response is not None
+            else "keyword"
         )
         
         # Apply limit
@@ -454,7 +567,7 @@ class VectorSearchService:
         # Update ranks
         for rank, result in enumerate(fused_results, 1):
             result.rank = rank
-            result.search_type = "hybrid"
+            result.search_type = actual_search_type
         
         total_latency = (time.perf_counter() - start_time) * 1000
         
@@ -462,9 +575,11 @@ class VectorSearchService:
             results=fused_results,
             total_found=len(fused_results),
             query=query,
-            search_type="hybrid",
+            search_type=actual_search_type,
             latency_ms=total_latency,
-            embedding_latency_ms=semantic_response.embedding_latency_ms,
+            embedding_latency_ms=(
+                semantic_response.embedding_latency_ms if semantic_response else 0.0
+            ),
         )
     
     def _reciprocal_rank_fusion(
@@ -538,6 +653,14 @@ class VectorSearchService:
             SearchResponse
         """
         if search_type == "semantic":
+            if not self.config.enable_semantic:
+                logger.info("semantic_search_disabled_using_native_keyword")
+                return await self.keyword_search(
+                    query=query,
+                    workspace_id=workspace_id,
+                    limit=limit,
+                    document_ids=document_ids,
+                )
             return await self.semantic_search(query, workspace_id, limit, document_ids)
         elif search_type == "keyword":
             return await self.keyword_search(query, workspace_id, limit, document_ids)
