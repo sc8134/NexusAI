@@ -16,10 +16,9 @@ from sqlalchemy import (
     Boolean,
     JSON,
 )
-from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from core.database import Base
+from core.database import Base, GUID as UUID, JSONType as JSONB
 
 
 class RepositoryStatus(str, enum.Enum):

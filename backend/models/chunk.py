@@ -15,11 +15,10 @@ from sqlalchemy import (
     Index,
     LargeBinary,
 )
-from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.config import settings
-from core.database import Base
+from core.database import Base, GUID as UUID, JSONType as JSONB
 
 
 # Use pgvector for PostgreSQL, JSON for SQLite
@@ -79,7 +78,7 @@ class Chunk(Base):
     )
     metadata_: Mapped[dict] = mapped_column(
         "metadata",
-        JSONB if not is_sqlite else Text,
+        JSONB,
         default=dict,
         nullable=False,
     )

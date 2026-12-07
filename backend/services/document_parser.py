@@ -74,7 +74,7 @@ class PDFParser(DocumentParserBase):
             with open(file_path, "rb") as f:
                 return self.parse_stream(f, file_path.name)
         except Exception as e:
-            logger.error("pdf_parse_failed", path=str(file_path), error=str(e))
+            logger.error("pdf_parse_failed path=%s error=%s", str(file_path), str(e))
             raise FileProcessingError(f"Failed to parse PDF: {str(e)}")
 
     def parse_stream(self, stream: BinaryIO, filename: str) -> ParsedDocument:
@@ -105,7 +105,7 @@ class PDFParser(DocumentParserBase):
                     if text:
                         text_parts.append(f"[Page {page_num + 1}]\n{text}")
                 except Exception as e:
-                    logger.warning("pdf_page_extract_failed", page=page_num + 1, error=str(e))
+                    logger.warning("pdf_page_extract_failed page=%s error=%s", page_num + 1, str(e))
                     continue
 
             full_text = "\n\n".join(text_parts)
@@ -118,7 +118,7 @@ class PDFParser(DocumentParserBase):
                 word_count=word_count,
             )
         except Exception as e:
-            logger.error("pdf_stream_parse_failed", filename=filename, error=str(e))
+            logger.error("pdf_stream_parse_failed filename=%s error=%s", filename, str(e))
             raise FileProcessingError(f"Failed to parse PDF stream: {str(e)}")
 
 
@@ -142,7 +142,7 @@ class DOCXParser(DocumentParserBase):
             with open(file_path, "rb") as f:
                 return self.parse_stream(f, file_path.name)
         except Exception as e:
-            logger.error("docx_parse_failed", path=str(file_path), error=str(e))
+            logger.error("docx_parse_failed path=%s error=%s", str(file_path), str(e))
             raise FileProcessingError(f"Failed to parse DOCX: {str(e)}")
 
     def parse_stream(self, stream: BinaryIO, filename: str) -> ParsedDocument:
@@ -203,7 +203,7 @@ class DOCXParser(DocumentParserBase):
                 word_count=word_count,
             )
         except Exception as e:
-            logger.error("docx_stream_parse_failed", filename=filename, error=str(e))
+            logger.error("docx_stream_parse_failed filename=%s error=%s", filename, str(e))
             raise FileProcessingError(f"Failed to parse DOCX stream: {str(e)}")
 
 
@@ -231,10 +231,10 @@ class TextParser(DocumentParserBase):
                     content = f.read()
                 return self._create_result(content, file_path.name)
             except Exception as e:
-                logger.error("text_parse_failed", path=str(file_path), error=str(e))
+                logger.error("text_parse_failed path=%s error=%s", str(file_path), str(e))
                 raise FileProcessingError(f"Failed to parse text file: {str(e)}")
         except Exception as e:
-            logger.error("text_parse_failed", path=str(file_path), error=str(e))
+            logger.error("text_parse_failed path=%s error=%s", str(file_path), str(e))
             raise FileProcessingError(f"Failed to parse text file: {str(e)}")
 
     def parse_stream(self, stream: BinaryIO, filename: str) -> ParsedDocument:
@@ -249,10 +249,10 @@ class TextParser(DocumentParserBase):
                 content = stream.read().decode("latin-1")
                 return self._create_result(content, filename)
             except Exception as e:
-                logger.error("text_stream_parse_failed", filename=filename, error=str(e))
+                logger.error("text_stream_parse_failed filename=%s error=%s", filename, str(e))
                 raise FileProcessingError(f"Failed to parse text stream: {str(e)}")
         except Exception as e:
-            logger.error("text_stream_parse_failed", filename=filename, error=str(e))
+            logger.error("text_stream_parse_failed filename=%s error=%s", filename, str(e))
             raise FileProcessingError(f"Failed to parse text stream: {str(e)}")
 
     def _create_result(self, content: str, filename: str) -> ParsedDocument:
@@ -295,7 +295,7 @@ class CSVParser(DocumentParserBase):
             with open(file_path, "rb") as f:
                 return self.parse_stream(f, file_path.name)
         except Exception as e:
-            logger.error("csv_parse_failed", path=str(file_path), error=str(e))
+            logger.error("csv_parse_failed path=%s error=%s", str(file_path), str(e))
             raise FileProcessingError(f"Failed to parse CSV: {str(e)}")
 
     def parse_stream(self, stream: BinaryIO, filename: str) -> ParsedDocument:
@@ -330,7 +330,7 @@ class CSVParser(DocumentParserBase):
             
             return self._rows_to_document(headers, data_rows, filename)
         except Exception as e:
-            logger.error("csv_stream_parse_failed", filename=filename, error=str(e))
+            logger.error("csv_stream_parse_failed filename=%s error=%s", filename, str(e))
             raise FileProcessingError(f"Failed to parse CSV stream: {str(e)}")
 
     def _rows_to_document(self, headers: list[str], data_rows: list[list[str]], filename: str) -> ParsedDocument:
@@ -420,7 +420,7 @@ class XLSXParser(DocumentParserBase):
             with open(file_path, "rb") as f:
                 return self.parse_stream(f, file_path.name)
         except Exception as e:
-            logger.error("xlsx_parse_failed", path=str(file_path), error=str(e))
+            logger.error("xlsx_parse_failed path=%s error=%s", str(file_path), str(e))
             raise FileProcessingError(f"Failed to parse XLSX: {str(e)}")
 
     def parse_stream(self, stream: BinaryIO, filename: str) -> ParsedDocument:
@@ -430,7 +430,7 @@ class XLSXParser(DocumentParserBase):
             workbook = openpyxl.load_workbook(stream, read_only=True, data_only=True)
             return self._workbook_to_document(workbook, filename)
         except Exception as e:
-            logger.error("xlsx_stream_parse_failed", filename=filename, error=str(e))
+            logger.error("xlsx_stream_parse_failed filename=%s error=%s", filename, str(e))
             raise FileProcessingError(f"Failed to parse XLSX stream: {str(e)}")
 
     def _workbook_to_document(self, workbook: openpyxl.Workbook, filename: str) -> ParsedDocument:
@@ -534,13 +534,13 @@ class DocumentParser:
             return self._parsers[ext]
         
         # Default to text parser
-        logger.warning("no_parser_found", filename=filename, mime_type=mime_type)
+        logger.warning("no_parser_found filename=%s mime_type=%s", filename, mime_type)
         return TextParser()
 
     def parse(self, file_path: Path, mime_type: Optional[str] = None) -> ParsedDocument:
         """Parse document from file path."""
         parser = self.get_parser(file_path.name, mime_type)
-        logger.info("parsing_document", path=str(file_path), parser=parser.__class__.__name__)
+        logger.info("parsing_document path=%s error=%s", str(file_path), parser.__class__.__name__)
         return parser.parse(file_path)
 
     def parse_stream(
@@ -551,7 +551,7 @@ class DocumentParser:
     ) -> ParsedDocument:
         """Parse document from binary stream."""
         parser = self.get_parser(filename, mime_type)
-        logger.info("parsing_document_stream", filename=filename, parser=parser.__class__.__name__)
+        logger.info("parsing_document_stream filename=%s parser=%s", filename, parser.__class__.__name__)
         return parser.parse_stream(stream, filename)
 
     def can_parse(self, filename: str, mime_type: Optional[str] = None) -> bool:
@@ -572,3 +572,4 @@ def get_document_parser() -> DocumentParser:
     if _document_parser is None:
         _document_parser = DocumentParser()
     return _document_parser
+

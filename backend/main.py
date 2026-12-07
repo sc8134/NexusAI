@@ -1,8 +1,5 @@
 """
-NexusAI Backend: dual-mode (APP_MODE=mock|real).
-
-mock (default): no DB, Redis, or Ollama required; all routes use in-memory data.
-real:           PostgreSQL + pgvector + Redis + Ollama (graceful fallback on connect error).
+NexusAI Backend — real mode, SQLite database.
 """
 from contextlib import asynccontextmanager
 import logging
@@ -14,8 +11,6 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from core.mode import is_mock_mode
-
 logger = logging.getLogger("nexusai")
 
 API_PREFIX = "/api/v1"
@@ -25,72 +20,67 @@ CORS_ORIGINS = [
     "http://localhost:3000",
 ]
 
-# Track service health for the /health endpoint
 _service_status: dict[str, str] = {}
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> None:
+async def lifespan(app: FastAPI):
     global _service_status
+    logger.info("NexusAI starting in REAL mode")
+    _service_status = {"database": "skipped", "ollama": "skipped", "redis": "skipped"}
 
-    if is_mock_mode():
-        logger.info("NexusAI starting in MOCK mode: no infrastructure required")
-        _service_status = {
-            "database": "skipped",
-            "ollama": "skipped",
-            "redis": "skipped",
-        }
-    else:
-        logger.info("NexusAI starting in REAL mode: connecting to infrastructure")
-        _service_status = {
-            "database": "skipped",
-            "ollama": "skipped",
-            "redis": "skipped",
-        }
+    # Init database (creates all tables if they don't exist)
+    try:
+        import models  # noqa: F401 — registers all ORM models with Base.metadata
+        from core.database import init_db
+        await init_db()
+        _service_status["database"] = "connected"
+        logger.info("Database initialised (SQLite)")
 
-        # Database init
-        try:
-            from core.database import init_db
-            await init_db()
-            _service_status["database"] = "connected"
-            logger.info("Database initialized")
-        except Exception as exc:
-            logger.warning("Database init failed: continuing without DB: %s", exc)
+        # Seed dev user if it doesn't exist
+        from core.database import get_db_context
+        from models.user import User
+        from sqlalchemy import select
+        import uuid as _uuid
 
-        # Redis connect check
-        try:
-            from core.config import settings
-            import redis.asyncio as redis
-            client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=2)
-            await client.ping()
-            await client.close()
-            _service_status["redis"] = "connected"
-            logger.info("Redis connected")
-        except Exception as exc:
-            logger.warning("Redis not available: continuing without Redis: %s", exc)
+        DEV_USER_ID = "00000000-0000-0000-0000-000000000001"
+        async with get_db_context() as db:
+            existing = (await db.execute(select(User).where(User.id == DEV_USER_ID))).scalar_one_or_none()
+            if not existing:
+                dev_user = User(
+                    id=DEV_USER_ID,
+                    email="dev@nexus.local",
+                    password_hash="dev-no-password",
+                    full_name="Dev User",
+                    is_active=True,
+                    is_verified=True,
+                )
+                db.add(dev_user)
+                await db.commit()
+                logger.info("Dev user seeded")
 
-        # Ollama health check
-        try:
-            from ai.providers.ollama import OllamaLLMProvider, LLMConfig
-            provider = OllamaLLMProvider(LLMConfig())
-            result = await provider.health_check()
-            if result.get("healthy"):
-                _service_status["ollama"] = "healthy"
-                logger.info("Ollama connected")
-            else:
-                logger.warning("Ollama not healthy: continuing without Ollama")
-        except Exception as exc:
-            logger.warning("Ollama not available: continuing without Ollama: %s", exc)
+    except Exception as exc:
+        logger.warning("Database init failed: %s", exc)
+
+    # Optional: Ollama health check
+    try:
+        from ai.providers.ollama import OllamaLLMProvider, LLMConfig
+        result = await OllamaLLMProvider(LLMConfig()).health_check()
+        if result.get("healthy"):
+            _service_status["ollama"] = "healthy"
+            logger.info("Ollama connected")
+        else:
+            _service_status["ollama"] = "unavailable"
+    except Exception:
+        _service_status["ollama"] = "unavailable"
 
     yield
 
-    # Shutdown
-    if not is_mock_mode():
-        try:
-            from core.database import close_db
-            await close_db()
-        except Exception:
-            pass
+    try:
+        from core.database import close_db
+        await close_db()
+    except Exception:
+        pass
 
 
 def create_app() -> FastAPI:
@@ -123,7 +113,6 @@ def create_app() -> FastAPI:
         detail = exc.detail if isinstance(exc.detail, dict) else {"code": "HTTP_ERROR", "message": str(exc.detail)}
         return JSONResponse(status_code=exc.status_code, content=detail)
 
-    # Import routers locally to avoid circular imports
     from api.routes.auth import router as auth_router
     from api.routes.workspaces import router as workspaces_router
     from api.routes.documents import router as documents_router
@@ -144,71 +133,50 @@ def create_app() -> FastAPI:
 
     @app.get(f"{API_PREFIX}/health", tags=["Health"])
     async def health() -> dict[str, Any]:
-        mode = "mock" if is_mock_mode() else "real"
         return {
             "status": "healthy",
-            "mode": mode,
+            "mode": "real",
             "version": "0.1.0",
             "services": _service_status,
         }
 
     @app.get(f"{API_PREFIX}/stats", tags=["Health"])
     async def global_stats() -> dict[str, Any]:
-        """Return aggregate counts across the whole application."""
-        if not is_mock_mode():
-            try:
-                from core.database import get_db_context
-                from models.workspace import Workspace
-                from models.document import Document
-                from models.chunk import Chunk
-                from models.conversation import Conversation
-                from models.repository import Repository
-                from sqlalchemy import select, func
+        try:
+            from core.database import get_db_context
+            from models.workspace import Workspace
+            from models.document import Document
+            from models.chunk import Chunk
+            from models.conversation import Conversation
+            from models.repository import Repository
+            from sqlalchemy import select, func
 
-                async with get_db_context() as db:
-                    ws_count = (await db.execute(select(func.count(Workspace.id)))).scalar() or 0
-                    doc_count = (await db.execute(select(func.count(Document.id)))).scalar() or 0
-                    chunk_count = (await db.execute(select(func.count(Chunk.id)))).scalar() or 0
-                    conv_count = (await db.execute(select(func.count(Conversation.id)))).scalar() or 0
-                    repo_count = (await db.execute(select(func.count(Repository.id)))).scalar() or 0
+            async with get_db_context() as db:
+                ws_count = (await db.execute(select(func.count(Workspace.id)))).scalar() or 0
+                doc_count = (await db.execute(select(func.count(Document.id)))).scalar() or 0
+                chunk_count = (await db.execute(select(func.count(Chunk.id)))).scalar() or 0
+                conv_count = (await db.execute(select(func.count(Conversation.id)))).scalar() or 0
+                repo_count = (await db.execute(select(func.count(Repository.id)))).scalar() or 0
 
-                return {
-                    "workspaces": ws_count,
-                    "documents": doc_count,
-                    "chunks": chunk_count,
-                    "conversations": conv_count,
-                    "repositories": repo_count,
-                    "mode": "real",
-                }
-            except Exception as exc:
-                logger.warning("global_stats real-mode error: %s", exc)
+            return {
+                "workspaces": ws_count,
+                "documents": doc_count,
+                "chunks": chunk_count,
+                "conversations": conv_count,
+                "repositories": repo_count,
+                "mode": "real",
+            }
+        except Exception as exc:
+            logger.warning("global_stats error: %s", exc)
+            return {"workspaces": 0, "documents": 0, "chunks": 0, "conversations": 0, "repositories": 0, "mode": "real"}
 
-        # Mock stats
-        from mock.store import (
-            workspaces as mock_ws,
-            documents as mock_docs,
-            conversations as mock_convs,
-            repositories as mock_repos,
-        )
-        return {
-            "workspaces": len(mock_ws),
-            "documents": len(mock_docs),
-            "chunks": sum(d.get("chunk_count", 0) for d in mock_docs.values()),
-            "conversations": len(mock_convs),
-            "repositories": len(mock_repos),
-            "mode": "mock",
-        }
+    @app.get("/health", tags=["Health"])
+    async def health_bare() -> dict[str, Any]:
+        return {"status": "healthy", "mode": "real", "version": "0.1.0", "services": _service_status}
 
     @app.get("/", tags=["Root"])
     async def root() -> dict[str, Any]:
-        mode = "mock" if is_mock_mode() else "real"
-        return {
-            "name": "NexusAI",
-            "version": "0.1.0",
-            "mode": mode,
-            "docs": "/docs",
-            "health": f"{API_PREFIX}/health",
-        }
+        return {"name": "NexusAI", "version": "0.1.0", "mode": "real", "docs": "/docs", "health": f"{API_PREFIX}/health"}
 
     return app
 

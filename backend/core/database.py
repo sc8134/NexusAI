@@ -8,7 +8,10 @@ to a database host.
 """
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator, Optional
+import uuid as _uuid_module
+import json
 
+from sqlalchemy import String, Text, types
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -19,6 +22,68 @@ from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import NullPool
 
 from core.config import settings
+
+
+# ---------------------------------------------------------------------------
+# Cross-dialect types: work on both SQLite and PostgreSQL
+# ---------------------------------------------------------------------------
+
+class GUID(types.TypeDecorator):
+    """
+    Platform-independent UUID type.
+    Uses PostgreSQL's native UUID on PG, stores as VARCHAR(36) on SQLite.
+    """
+    impl = String(36)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+            return dialect.type_descriptor(PG_UUID(as_uuid=True))
+        return dialect.type_descriptor(String(36))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        # Always store as string
+        return str(value)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        # Always return as string — FastAPI can serialize strings, not uuid.UUID
+        return str(value)
+
+
+class JSONType(types.TypeDecorator):
+    """
+    Platform-independent JSON type.
+    Uses PostgreSQL's JSONB on PG, plain JSON/Text on SQLite.
+    """
+    impl = Text
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            from sqlalchemy.dialects.postgresql import JSONB
+            return dialect.type_descriptor(JSONB())
+        return dialect.type_descriptor(Text())
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if dialect.name == "postgresql":
+            return value
+        return json.dumps(value)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if dialect.name == "postgresql":
+            return value
+        if isinstance(value, str):
+            return json.loads(value)
+        return value
 
 
 class Base(DeclarativeBase):

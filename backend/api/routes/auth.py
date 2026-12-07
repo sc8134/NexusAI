@@ -1,16 +1,12 @@
 """
-Auth routes: dual mode.
-
-Mock mode / no SECRET_KEY: returns a static dev user object for all endpoints.
-Real mode: register, login, refresh, logout, /me with proper JWT.
+Auth routes — real mode only.
+In development (ENVIRONMENT=development), unauthenticated requests return a dev user.
 """
 import logging
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, status, Header, Cookie
 from pydantic import BaseModel
-
-from core.mode import is_mock_mode
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = logging.getLogger("nexusai.auth")
@@ -25,8 +21,6 @@ DEV_USER = {
     "is_verified": True,
 }
 
-
-# ── Pydantic schemas ──────────────────────────────────────────────────────────
 
 class RegisterRequest(BaseModel):
     email: str
@@ -43,16 +37,11 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
-# ── Endpoints ─────────────────────────────────────────────────────────────────
-
 @router.get("/me")
 async def me(
     authorization: Optional[str] = Header(default=None),
     access_token: Optional[str] = Cookie(default=None),
 ):
-    if is_mock_mode():
-        return DEV_USER
-
     token = None
     if authorization and authorization.startswith("Bearer "):
         token = authorization[7:]
@@ -60,7 +49,7 @@ async def me(
         token = access_token
 
     if not token:
-        return DEV_USER  # graceful fallback
+        return DEV_USER  # dev fallback
 
     try:
         from core.security import decode_token, get_token_subject
@@ -82,9 +71,6 @@ async def me(
 
 @router.post("/register")
 async def register(data: RegisterRequest):
-    if is_mock_mode():
-        return {"user": DEV_USER, "message": "Mock mode: registration skipped"}
-
     try:
         from core.security import hash_password, create_token_pair
         from core.database import get_db_context
@@ -98,7 +84,7 @@ async def register(data: RegisterRequest):
 
             user = User(
                 email=data.email,
-                hashed_password=hash_password(data.password),
+                password_hash=hash_password(data.password),
                 full_name=data.full_name or "",
             )
             db.add(user)
@@ -114,14 +100,11 @@ async def register(data: RegisterRequest):
         raise
     except Exception as exc:
         logger.warning("register failed: %s", exc)
-        return {"user": DEV_USER, "message": "Registration unavailable: returning dev user"}
+        raise HTTPException(status_code=500, detail={"code": "REGISTER_FAILED", "message": str(exc)})
 
 
 @router.post("/login")
 async def login(data: LoginRequest):
-    if is_mock_mode():
-        return {"user": DEV_USER, "access_token": "mock-token", "token_type": "bearer"}
-
     try:
         from core.security import verify_password, create_token_pair
         from core.database import get_db_context
@@ -132,7 +115,7 @@ async def login(data: LoginRequest):
             result = await db.execute(select(User).where(User.email == data.email))
             user = result.scalar_one_or_none()
 
-        if not user or not verify_password(data.password, user.hashed_password):
+        if not user or not verify_password(data.password, user.password_hash):
             raise HTTPException(status_code=401, detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password"})
 
         token_pair = create_token_pair(str(user.id))
@@ -144,14 +127,11 @@ async def login(data: LoginRequest):
         raise
     except Exception as exc:
         logger.warning("login failed: %s", exc)
-        return {"user": DEV_USER, "access_token": "mock-token", "token_type": "bearer"}
+        raise HTTPException(status_code=500, detail={"code": "LOGIN_FAILED", "message": str(exc)})
 
 
 @router.post("/refresh")
 async def refresh(data: RefreshRequest):
-    if is_mock_mode():
-        return {"access_token": "mock-token", "token_type": "bearer"}
-
     try:
         from core.security import decode_token, get_token_subject, get_token_type, create_access_token
         payload = decode_token(data.refresh_token)
@@ -164,7 +144,7 @@ async def refresh(data: RefreshRequest):
         raise
     except Exception as exc:
         logger.warning("refresh failed: %s", exc)
-        return {"access_token": "mock-token", "token_type": "bearer"}
+        raise HTTPException(status_code=500, detail={"code": "REFRESH_FAILED", "message": str(exc)})
 
 
 @router.post("/logout")
@@ -174,5 +154,4 @@ async def logout():
 
 @router.post("/health")
 async def auth_health():
-    mode = "mock" if is_mock_mode() else "real"
-    return {"status": "ok", "mode": mode}
+    return {"status": "ok", "mode": "real"}

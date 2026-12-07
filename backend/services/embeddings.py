@@ -101,7 +101,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
         try:
             await client.show(self.config.ollama_model)
         except ollama.ResponseError:
-            logger.info("pulling_ollama_model", model=self.config.ollama_model)
+            logger.info("pulling_ollama_model model=%s", self.config.ollama_model)
             await client.pull(self.config.ollama_model)
 
     @property
@@ -145,12 +145,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
 
         latency_ms = (time.perf_counter() - start_time) * 1000
 
-        logger.info(
-            "ollama_embeddings_generated",
-            count=len(texts),
-            model=self.model_name,
-            latency_ms=round(latency_ms, 2),
-        )
+        logger.info("ollama_embeddings_generated count=%s model=%s latency_ms=%s", len(texts), self.model_name, round(latency_ms, 2))
 
         return EmbeddingResult(
             embeddings=all_embeddings,
@@ -176,12 +171,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
                 return response.embeddings
             except Exception as exc:
                 last_error = exc
-                logger.warning(
-                    "ollama_embed_retry",
-                    attempt=attempt + 1,
-                    max_retries=self.config.max_retries,
-                    error=str(exc),
-                )
+                logger.warning("ollama_embed_retry attempt=%s/%s error=%s", attempt + 1, self.config.max_retries, exc)
                 if attempt < self.config.max_retries - 1:
                     await asyncio.sleep(self.config.retry_delay * (attempt + 1))
 
@@ -210,12 +200,7 @@ class EmbeddingService:
         self.config = config or self._default_config()
         self._provider = OllamaEmbeddingProvider(self.config)
 
-        logger.info(
-            "embedding_service_initialized",
-            provider=self._provider.provider_name,
-            model=self._provider.model_name,
-            dimensions=self._provider.dimensions,
-        )
+        logger.info("embedding_service_initialized provider=%s model=%s dims=%s", self._provider.provider_name, self._provider.model_name, self._provider.dimensions)
 
     def _default_config(self) -> EmbeddingConfig:
         return EmbeddingConfig(

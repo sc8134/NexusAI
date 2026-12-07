@@ -61,9 +61,9 @@ def setup_logging() -> None:
     )
 
 
-def get_logger(name: str) -> structlog.BoundLogger:
-    """Get a structured logger instance."""
-    return structlog.get_logger(name)
+def get_logger(name: str) -> logging.Logger:
+    """Get a standard logger instance."""
+    return logging.getLogger(name)
 
 
 # Initialize logging on module import

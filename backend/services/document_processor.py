@@ -137,9 +137,13 @@ class DocumentProcessor:
                 total_chunks=len(chunks)
             )
             
-            # Stage 3: Embed
+            # Stage 3: Embed (optional — skipped if Ollama unavailable)
             await update_progress(ProcessingStage.EMBEDDING, 50, "Generating embeddings...")
-            embedded_chunks = await self._embed_chunks(chunks, update_progress)
+            try:
+                embedded_chunks = await self._embed_chunks(chunks, update_progress)
+            except Exception as embed_exc:
+                logger.warning("embedding_skipped: %s — storing chunks without embeddings", embed_exc)
+                embedded_chunks = chunks  # store without embeddings
             
             # Stage 4: Store
             await update_progress(ProcessingStage.STORING, 80, "Storing chunks...")
@@ -161,12 +165,7 @@ class DocumentProcessor:
             
         except Exception as e:
             failed_stage = progress.stage
-            logger.error(
-                "document_processing_failed",
-                document_id=str(document_id),
-                error=str(e),
-                stage=failed_stage.value,
-            )
+            logger.error("document_processing_failed id=%s error=%s stage=%s", document_id, e, failed_stage.value)
             
             await update_progress(
                 ProcessingStage.FAILED, 
@@ -197,12 +196,13 @@ class DocumentProcessor:
             if not document:
                 raise FileProcessingError(f"Document {document_id} not found")
             
-            if document.workspace_id != workspace_id:
+            if str(document.workspace_id) != str(workspace_id):
                 raise FileProcessingError("Document workspace mismatch")
             
             # Parse file
             from pathlib import Path
-            file_path = Path(document.storage_path)
+            from services.file_storage import _storage_root
+            file_path = _storage_root() / document.storage_path
             
             if not file_path.exists():
                 raise FileProcessingError(f"File not found: {file_path}")
@@ -218,12 +218,7 @@ class DocumentProcessor:
             }
             await session.commit()
             
-            logger.info(
-                "document_parsed",
-                document_id=str(document_id),
-                word_count=parsed.word_count,
-                page_count=parsed.page_count,
-            )
+            logger.info("document_parsed id=%s words=%s pages=%s", document_id, parsed.word_count, parsed.page_count)
             
             return parsed
     
@@ -248,12 +243,7 @@ class DocumentProcessor:
             metadata=chunk_metadata,
         )
         
-        logger.info(
-            "document_chunked",
-            document_id=str(document_id),
-            chunk_count=len(chunks),
-            total_tokens=sum(c.token_count for c in chunks),
-        )
+        logger.info("document_chunked id=%s chunks=%s tokens=%s", document_id, len(chunks), sum(c.token_count for c in chunks))
         
         return chunks
     
@@ -294,20 +284,10 @@ class DocumentProcessor:
                     )
                     
             except Exception as e:
-                logger.error(
-                    "chunk_embedding_failed",
-                    batch_start=i,
-                    batch_size=len(batch_texts),
-                    error=str(e),
-                )
+                logger.error("chunk_embedding_failed batch=%s size=%s error=%s", i, len(batch_texts), e)
                 raise FileProcessingError(f"Failed to embed chunks: {str(e)}")
         
-        logger.info(
-            "chunks_embedded",
-            chunk_count=len(embedded_chunks),
-            dimensions=self.embedding_service.dimensions,
-            model=self.embedding_service.model_name,
-        )
+        logger.info("chunks_embedded count=%s", len(embedded_chunks))
         
         return embedded_chunks
     
@@ -328,12 +308,12 @@ class DocumentProcessor:
             chunk_records = []
             for chunk in chunks:
                 record = Chunk(
-                    document_id=document_id,
-                    workspace_id=workspace_id,
+                    document_id=str(document_id),
+                    workspace_id=str(workspace_id),
                     content=chunk.content,
                     chunk_index=chunk.chunk_index,
                     token_count=chunk.token_count,
-                    embedding=chunk.embedding,
+                    embedding=getattr(chunk, "embedding", None),
                     metadata_=chunk.metadata,
                 )
                 chunk_records.append(record)
@@ -342,33 +322,20 @@ class DocumentProcessor:
             await session.commit()
             
             # Update document status
+            from datetime import datetime, timezone
             await session.execute(
                 update(Document)
                 .where(Document.id == document_id)
                 .values(
                     status=DocumentStatus.INDEXED,
                     chunk_count=len(chunk_records),
-                    processed_at=func.now(),
-                    metadata_=Document.metadata_.op("||")(
-                        func.jsonb_build_object(
-                            "embedding_model", self.embedding_service.model_name,
-                            "embedding_dimensions", self.embedding_service.dimensions,
-                            "chunking_strategy", self.chunk_config.strategy.value,
-                            "chunk_size", self.chunk_config.chunk_size,
-                            "chunk_overlap", self.chunk_config.chunk_overlap,
-                        )
-                    ),
+                    processed_at=datetime.now(timezone.utc),
                 )
             )
             await session.commit()
-            
-            logger.info(
-                "chunks_stored",
-                document_id=str(document_id),
-                count=len(chunk_records),
-            )
-            
-            return len(chunk_records)
+
+        logger.info("chunks_stored id=%s count=%s", document_id, len(chunk_records))
+        return len(chunk_records)
     
     async def reprocess_document(self, document_id: UUID, workspace_id: UUID) -> ProcessingResult:
         """Reprocess a document (reset status and process again)."""
