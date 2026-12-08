@@ -32,8 +32,8 @@ from models.desktop import (
 )
 from models.workspace import Workspace
 from models.document import Document, DocumentStatus
-from services.document_processor import get_document_processor
-from services.repository_parser import get_repository_parser
+from engine.document_processor import get_document_processor
+from engine.repository_parser import get_repository_parser
 
 logger = get_logger(__name__)
 
