@@ -114,5 +114,9 @@ async def get_current_user_id(
     current_user=Depends(get_current_user),
 ) -> str:
     if isinstance(current_user, dict):
-        return current_user.get("id", "dev-user")
-    return str(getattr(current_user, "id", "dev-user"))
+        # Return the actual dev user UUID, not the string "dev-user"
+        uid = current_user.get("id", "dev-user")
+        if uid == "dev-user":
+            return "00000000-0000-0000-0000-000000000001"
+        return uid
+    return str(getattr(current_user, "id", "00000000-0000-0000-0000-000000000001"))

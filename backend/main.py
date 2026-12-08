@@ -37,6 +37,23 @@ async def lifespan(app: FastAPI):
         _service_status["database"] = "connected"
         logger.info("Database initialised (SQLite)")
 
+        # Run any needed column migrations
+        try:
+            from sqlalchemy import text
+            from core.database import get_engine
+            async with (await get_engine().connect()) as conn:
+                for stmt in [
+                    "ALTER TABLE kg_entities ADD COLUMN confidence REAL NOT NULL DEFAULT 0.7",
+                    "ALTER TABLE kg_relationships ADD COLUMN confidence REAL NOT NULL DEFAULT 0.6",
+                ]:
+                    try:
+                        await conn.execute(text(stmt))
+                        await conn.commit()
+                    except Exception:
+                        pass  # column already exists
+        except Exception:
+            pass
+
         # Seed dev user if it doesn't exist
         from core.database import get_db_context
         from models.user import User
