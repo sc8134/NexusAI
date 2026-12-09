@@ -75,14 +75,14 @@ def sample_csv_content() -> str:
 @pytest.fixture
 def document_parser():
     """Get document parser instance."""
-    from services.document_parser import get_document_parser
+    from engine.document_parser import get_document_parser
     return get_document_parser()
 
 
 @pytest.fixture
 def text_chunker():
     """Get text chunker instance."""
-    from services.chunker import get_text_chunker, ChunkConfig, ChunkingStrategy
+    from engine.chunker import get_text_chunker, ChunkConfig, ChunkingStrategy
     config = ChunkConfig(
         strategy=ChunkingStrategy.RECURSIVE,
         chunk_size=100,
@@ -145,3 +145,4 @@ Bob,25,San Francisco,85000
 Charlie,35,Chicago,65000
 Diana,28,Boston,90000
 Eve,32,Seattle,80000"""
+

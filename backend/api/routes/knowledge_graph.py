@@ -27,7 +27,7 @@ async def build_graph(workspace_id: str):
             "workspace_id": workspace_id,
             "message": "Mock graph built: upload real documents and switch to real mode for live extraction.",
         }
-    from services.knowledge_graph import build_knowledge_graph
+    from engine.knowledge_graph import build_knowledge_graph
     return await build_knowledge_graph(workspace_id)
 
 
@@ -35,9 +35,9 @@ async def build_graph(workspace_id: str):
 async def get_graph(workspace_id: str, limit: int = Query(100, ge=1, le=500)):
     """Return nodes and edges for the workspace knowledge graph."""
     if is_mock_mode():
-        from services.knowledge_graph import MOCK_GRAPH
+        from engine.knowledge_graph import MOCK_GRAPH
         return {**MOCK_GRAPH, "workspace_id": workspace_id}
-    from services.knowledge_graph import get_graph_data
+    from engine.knowledge_graph import get_graph_data
     return await get_graph_data(workspace_id, limit=limit)
 
 
@@ -49,12 +49,12 @@ async def list_entities(
 ):
     """List entities for a workspace, optionally filtered by type."""
     if is_mock_mode():
-        from services.knowledge_graph import MOCK_GRAPH
+        from engine.knowledge_graph import MOCK_GRAPH
         nodes = MOCK_GRAPH["nodes"]
         if entity_type:
             nodes = [n for n in nodes if n["type"] == entity_type]
         return {"entities": nodes[:limit], "total": len(nodes)}
-    from services.knowledge_graph import get_entity_list
+    from engine.knowledge_graph import get_entity_list
     entities = await get_entity_list(workspace_id, entity_type=entity_type, limit=limit)
     return {"entities": entities, "total": len(entities)}
 
@@ -76,3 +76,4 @@ async def clear_graph(workspace_id: str):
             await db.commit()
     except Exception as exc:
         logger.warning("clear_graph error: %s", exc)
+

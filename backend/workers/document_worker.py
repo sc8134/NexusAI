@@ -15,7 +15,7 @@ from core.config import settings
 from core.database import init_db
 from core.logging import get_logger, setup_logging
 from models.document import Document, DocumentStatus
-from services.document_processor import get_document_processor, ProcessingStage
+from engine.document_processor import get_document_processor, ProcessingStage
 from workers.job_registry import JobRegistry, JobType, JobStatus, get_job_registry
 
 # Setup logging for worker
@@ -311,7 +311,7 @@ async def bulk_process_job(
 
 async def health_check_job(ctx: dict[str, Any]) -> dict[str, Any]:
     """ARQ job handler for worker health check."""
-    from services.embeddings import get_embedding_service
+    from engine.embeddings import get_embedding_service
     
     embedding_service = get_embedding_service()
     health = await embedding_service.health_check()

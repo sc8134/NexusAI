@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
-from services.cross_doc_synthesis import (
+from engine.cross_doc_synthesis import (
     CrossDocumentSynthesisService,
     SynthesisConfig,
     QuestionType,

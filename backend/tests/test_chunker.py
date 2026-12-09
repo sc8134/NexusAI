@@ -3,7 +3,7 @@ Tests for text chunker service.
 """
 import pytest
 
-from services.chunker import (
+from engine.chunker import (
     get_text_chunker,
     TextChunker,
     ChunkConfig,

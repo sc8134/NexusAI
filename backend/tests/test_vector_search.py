@@ -5,7 +5,7 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
-from services.vector_search import (
+from engine.vector_search import (
     get_vector_search_service,
     VectorSearchService,
     SearchConfig,
@@ -312,7 +312,7 @@ class TestVectorSearchDatabase:
     @pytest.mark.asyncio
     async def test_semantic_search_query_building(self):
         """Test that semantic search builds correct query."""
-        from services.vector_search import VectorSearchService
+        from engine.vector_search import VectorSearchService
         from sqlalchemy import select
         from sqlalchemy.ext.asyncio import AsyncSession
         
@@ -378,7 +378,7 @@ class TestNativeHybridSearch:
     """Ollama-free search coverage for the native retrieval path."""
 
     def test_native_bm25_prefers_chunks_matching_multiple_query_terms(self):
-        from services.vector_search import _bm25_scores
+        from engine.vector_search import _bm25_scores
 
         scores = _bm25_scores(
             "postgresql index",

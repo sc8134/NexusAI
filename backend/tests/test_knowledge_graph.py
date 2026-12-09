@@ -13,7 +13,7 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
-from services.knowledge_graph import (
+from engine.knowledge_graph import (
     extract_entities_from_text,
     build_co_occurrence_relationships,
     build_knowledge_graph,
@@ -662,3 +662,4 @@ class TestExtractionQuality:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+

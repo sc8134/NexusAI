@@ -204,8 +204,8 @@ async def chat(request: ChatRequest):
 
     # Native retrieval and synthesis work without Ollama; Ollama is optional for complex questions.
     try:
-        from services.cross_doc_synthesis import get_cross_doc_synthesis_service, SynthesisConfig
-        from services.unified_retrieval import get_unified_retrieval_service
+        from engine.cross_doc_synthesis import get_cross_doc_synthesis_service, SynthesisConfig
+        from engine.unified_retrieval import get_unified_retrieval_service
         from api.dependencies import get_vector_search_service
 
         vs = get_vector_search_service()
@@ -288,11 +288,11 @@ async def chat_stream(request: ChatRequest):
         final_metadata = {}
 
         try:
-            from services.cross_doc_synthesis import (
+            from engine.cross_doc_synthesis import (
                 SynthesisConfig,
                 get_cross_doc_synthesis_service,
             )
-            from services.unified_retrieval import get_unified_retrieval_service
+            from engine.unified_retrieval import get_unified_retrieval_service
             from api.dependencies import get_vector_search_service
 
             vs = get_vector_search_service()
@@ -394,3 +394,4 @@ async def chat_health():
         "llm": ollama_status,
         "overall_healthy": database_healthy,
     }
+

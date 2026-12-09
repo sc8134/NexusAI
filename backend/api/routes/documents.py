@@ -227,7 +227,7 @@ async def _process_document_background(document_id: str, workspace_id: str) -> N
         return
 
     try:
-        from services.document_processor import get_document_processor
+        from engine.document_processor import get_document_processor
         import uuid as _uuid
         result = await get_document_processor().process_document(
             _uuid.UUID(document_id), _uuid.UUID(workspace_id)
@@ -247,3 +247,4 @@ async def _process_document_background(document_id: str, workspace_id: str) -> N
                 await db.commit()
         except Exception:
             pass
+

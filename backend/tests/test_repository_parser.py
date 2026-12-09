@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from services.repository_parser import get_repository_parser, Language, ParsedSymbol, SymbolKind
+from engine.repository_parser import get_repository_parser, Language, ParsedSymbol, SymbolKind
 
 
 class TestPythonParser:

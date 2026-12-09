@@ -13,14 +13,14 @@ from dataclasses import dataclass, field
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
-from services.unified_retrieval import (
+from engine.unified_retrieval import (
     UnifiedRetrievalService,
     UnifiedConfig,
     UnifiedContext,
     GraphContext,
     UnifiedResponse,
 )
-from services.vector_search import SearchResult, SearchResponse
+from engine.vector_search import SearchResult, SearchResponse
 from models.chunk import Chunk
 from models.document import Document
 
@@ -547,10 +547,10 @@ class TestUnifiedRetrievalIntegration:
         if not is_mock_mode():
             pytest.skip("Test requires mock mode")
 
-        from services.vector_search import get_vector_search_service
+        from engine.vector_search import get_vector_search_service
         vs = get_vector_search_service()
 
-        from services.unified_retrieval import get_unified_retrieval_service
+        from engine.unified_retrieval import get_unified_retrieval_service
         unified = get_unified_retrieval_service(vector_search=vs)
 
         # Just verify instantiation works

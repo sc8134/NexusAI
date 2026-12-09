@@ -13,7 +13,7 @@ from core.config import settings
 from core.logging import get_logger
 from models.chunk import Chunk
 from models.document import Document
-from services.vector_search import get_vector_search_service, SearchResult, SearchResponse, SearchConfig
+from engine.vector_search import get_vector_search_service, SearchResult, SearchResponse, SearchConfig
 from ai.providers.ollama import get_llm_service, LLMService, LLMConfig, ChatMessage
 
 logger = get_logger(__name__)

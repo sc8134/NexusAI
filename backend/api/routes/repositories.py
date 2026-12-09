@@ -15,7 +15,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Query
 
 from core.mode import is_mock_mode
-from services.repository_analyzer import (
+from engine.repository_analyzer import (
     analyze_repository,
     get_file_tree,
     get_language_stats,
@@ -446,3 +446,4 @@ async def _resolve_path(repo_id: str) -> str:
 
     entry = repositories_store.get(repo_id)
     return entry.get("path", "") if entry else ""
+

@@ -68,7 +68,7 @@ async def get_current_user(
 
 def get_vector_search_service():
     try:
-        from services.vector_search import get_vector_search_service as _real
+        from engine.vector_search import get_vector_search_service as _real
         return _real()
     except Exception as exc:
         logger.warning("VectorSearch unavailable: %s", exc)
@@ -78,7 +78,7 @@ def get_vector_search_service():
 
 def get_document_processor():
     try:
-        from services.document_processor import get_document_processor as _real
+        from engine.document_processor import get_document_processor as _real
         return _real()
     except Exception as exc:
         logger.warning("DocumentProcessor unavailable: %s", exc)
@@ -120,3 +120,4 @@ async def get_current_user_id(
             return "00000000-0000-0000-0000-000000000001"
         return uid
     return str(getattr(current_user, "id", "00000000-0000-0000-0000-000000000001"))
+

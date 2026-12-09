@@ -5,15 +5,15 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
-from services.document_processor import (
+from engine.document_processor import (
     get_document_processor,
     DocumentProcessor,
     ProcessingStage,
     ProcessingProgress,
     ProcessingResult,
 )
-from services.document_parser import ParsedDocument
-from services.chunker import TextChunk, ChunkConfig, ChunkingStrategy
+from engine.document_parser import ParsedDocument
+from engine.chunker import TextChunk, ChunkConfig, ChunkingStrategy
 from models.document import Document, DocumentStatus
 
 
@@ -423,9 +423,9 @@ class TestDocumentProcessorIntegration:
     @pytest.mark.asyncio
     async def test_full_pipeline_mock(self):
         """Test full pipeline with all mocks."""
-        from services.document_parser import get_document_parser
-        from services.chunker import get_text_chunker, ChunkConfig
-        from services.embeddings import get_embedding_service
+        from engine.document_parser import get_document_parser
+        from engine.chunker import get_text_chunker, ChunkConfig
+        from engine.embeddings import get_embedding_service
         
         # Use real components but mock external calls
         parser = get_document_parser()
@@ -499,7 +499,7 @@ class TestProcessorPerformance:
             word_count=100,
         ))
         mock_chunker = MagicMock()
-        from services.chunker import TextChunk
+        from engine.chunker import TextChunk
         mock_chunker.chunk = MagicMock(return_value=[
             TextChunk(content=f"Chunk {i}", chunk_index=i, token_count=50,
                       start_char=i * 50, end_char=(i + 1) * 50, metadata={})

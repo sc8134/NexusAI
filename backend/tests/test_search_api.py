@@ -12,7 +12,7 @@ from models.user import User
 from models.workspace import Workspace, WorkspaceMember, WorkspaceRole
 from models.document import Document
 from models.chunk import Chunk
-from services.vector_search import SearchResponse, SearchResult
+from engine.vector_search import SearchResponse, SearchResult
 
 
 @pytest.mark.integration
@@ -304,7 +304,7 @@ class TestSearchAPIWithResults:
             token_count=50,
         )
         
-        from services.vector_search import SearchResponse, SearchResult
+        from engine.vector_search import SearchResponse, SearchResult
         
         mock_service = AsyncMock()
         mock_service.search = AsyncMock(return_value=SearchResponse(

@@ -5,7 +5,7 @@ import pytest
 from pathlib import Path
 from io import BytesIO
 
-from services.document_parser import (
+from engine.document_parser import (
     get_document_parser,
     PDFParser,
     DOCXParser,
