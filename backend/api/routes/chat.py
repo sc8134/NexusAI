@@ -202,31 +202,25 @@ async def chat(request: ChatRequest):
     question_type = "unknown"
     synthesis_method = "native"
 
-    # Native retrieval and synthesis work without Ollama; Ollama is optional for complex questions.
+    # Coordinator: deterministic floor, optional Ollama boost
     try:
-        from engine.cross_doc_synthesis import get_cross_doc_synthesis_service, SynthesisConfig
-        from engine.unified_retrieval import get_unified_retrieval_service
+        from engine.coordinator import get_query_coordinator
         from api.dependencies import get_vector_search_service
 
         vs = get_vector_search_service()
-        unified = get_unified_retrieval_service(vector_search=vs)
-        synthesis = get_cross_doc_synthesis_service(unified_retrieval=unified)
+        coordinator = get_query_coordinator(vector_search=vs)
 
-        result = await synthesis.synthesize(
+        result = await coordinator.handle(
             query=request.message,
             workspace_id=ws_uuid,
-            config=SynthesisConfig(
-                vector_search_type=request.search_type,
-                max_documents=5, max_chunks_per_doc=3, max_total_chunks=10,
-                max_graph_entities=15, enable_llm_synthesis=True,
-            ),
+            search_type=request.search_type,
         )
         reply = result.answer
-        question_type = result.question_type.value
-        synthesis_method = result.synthesis_method
+        question_type = result.question_type
+        synthesis_method = result.method
         tokens_used = result.tokens_used
     except Exception as exc:
-        logger.exception("native_intelligence_failed: %s", exc)
+        logger.exception("coordinator_failed: %s", exc)
         raise HTTPException(
             status_code=503,
             detail={
@@ -288,24 +282,16 @@ async def chat_stream(request: ChatRequest):
         final_metadata = {}
 
         try:
-            from engine.cross_doc_synthesis import (
-                SynthesisConfig,
-                get_cross_doc_synthesis_service,
-            )
-            from engine.unified_retrieval import get_unified_retrieval_service
+            from engine.coordinator import get_query_coordinator
             from api.dependencies import get_vector_search_service
 
             vs = get_vector_search_service()
-            unified = get_unified_retrieval_service(vector_search=vs)
-            synthesis = get_cross_doc_synthesis_service(unified_retrieval=unified)
+            coordinator = get_query_coordinator(vector_search=vs)
 
-            async for item in synthesis.stream_synthesize(
+            async for item in coordinator.stream(
                 query=request.message,
                 workspace_id=ws_uuid,
-                config=SynthesisConfig(
-                    vector_search_type=request.search_type,
-                    enable_llm_synthesis=True,
-                ),
+                search_type=request.search_type,
             ):
                 content = item.get("content", "")
                 full_reply += content

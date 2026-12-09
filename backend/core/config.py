@@ -88,6 +88,10 @@ class Settings(BaseSettings):
     OLLAMA_GRAPH_EXTRACTION_ENABLED: bool = False
     OLLAMA_GRAPH_MODEL: str = "qwen3:8b"
 
+    # Coordinator timing settings
+    COORDINATOR_BOOST_TIMEOUT: int = 30
+    COORDINATOR_HEALTH_CACHE_S: int = 60
+
     # Engine worker pool
     WORKER_CONCURRENCY: int = 2
     WORKER_RETRY_BACKOFF_S: int = 5

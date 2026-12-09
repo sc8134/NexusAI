@@ -156,6 +156,7 @@ def create_app() -> FastAPI:
     from api.routes.repositories import router as repositories_router
     from api.routes.desktop import router as desktop_router
     from api.routes.knowledge_graph import router as knowledge_graph_router
+    from api.routes.engine import router as engine_router
 
     app.include_router(auth_router, prefix=API_PREFIX)
     app.include_router(workspaces_router, prefix=API_PREFIX)
@@ -165,6 +166,7 @@ def create_app() -> FastAPI:
     app.include_router(repositories_router, prefix=f"{API_PREFIX}/repositories", tags=["Repositories"])
     app.include_router(desktop_router, prefix=API_PREFIX)
     app.include_router(knowledge_graph_router, prefix=API_PREFIX)
+    app.include_router(engine_router, prefix=API_PREFIX)
 
     @app.get(f"{API_PREFIX}/health", tags=["Health"])
     async def health() -> dict[str, Any]:
