@@ -37,6 +37,7 @@ from models.knowledge_graph import (
     EntityType,
     RelationshipType,
 )
+from models.job import JobRecord, EngineJobStatus
 
 __all__ = [
     "User",
@@ -70,4 +71,6 @@ __all__ = [
     "EntityDocument",
     "EntityType",
     "RelationshipType",
+    "JobRecord",
+    "EngineJobStatus",
 ]

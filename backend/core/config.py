@@ -88,6 +88,10 @@ class Settings(BaseSettings):
     OLLAMA_GRAPH_EXTRACTION_ENABLED: bool = False
     OLLAMA_GRAPH_MODEL: str = "qwen3:8b"
 
+    # Engine worker pool
+    WORKER_CONCURRENCY: int = 2
+    WORKER_RETRY_BACKOFF_S: int = 5
+
     # Rate Limiting
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_REQUESTS: int = 100

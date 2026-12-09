@@ -91,7 +91,25 @@ async def lifespan(app: FastAPI):
     except Exception:
         _service_status["ollama"] = "unavailable"
 
+    # Start the deterministic engine worker pool
+    try:
+        from engine.workers import get_worker_pool
+        await get_worker_pool().start()
+        _service_status["engine_workers"] = "running"
+        logger.info("Engine worker pool started")
+    except Exception as exc:
+        _service_status["engine_workers"] = "unavailable"
+        logger.warning("Engine worker pool failed to start: %s", exc)
+
     yield
+
+    try:
+        from engine.workers import get_worker_pool
+        pool = get_worker_pool()
+        if pool.is_running():
+            await pool.stop()
+    except Exception:
+        pass
 
     try:
         from core.database import close_db

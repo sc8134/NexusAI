@@ -4,7 +4,7 @@ Document routes — real mode only.
 import logging
 from datetime import datetime, timezone
 from typing import Optional
-from uuid import uuid4
+from uuid import uuid4, UUID
 
 from fastapi import APIRouter, BackgroundTasks, status, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy import select, update
@@ -92,12 +92,52 @@ async def upload_document(
             db.add(doc)
             await db.commit()
 
-        background_tasks.add_task(_process_document_background, doc_id, workspace_id)
-        return {"id": doc_id, "filename": file.filename, "status": "pending", "message": "Document uploaded: processing started."}
+        job_id = await _submit_processing(doc_id, workspace_id)
+        return {"id": doc_id, "filename": file.filename, "status": "pending", "job_id": job_id, "message": "Document uploaded: processing started."}
     except HTTPException:
         raise
     except Exception as exc:
         raise real_mode_error(exc, "upload_document")
+
+
+
+# ---------------------------------------------------------------------------
+# Job status (engine worker pool)
+# ---------------------------------------------------------------------------
+
+@router.get("/jobs")
+async def list_jobs(workspace_id: str = "", limit: int = Query(default=50, le=200)):
+    """Recent engine jobs, newest first, optionally filtered by workspace."""
+    try:
+        from models.job import JobRecord
+        async with get_db_context() as db:
+            query = select(JobRecord).order_by(JobRecord.created_at.desc()).limit(limit)
+            if workspace_id:
+                query = query.where(JobRecord.workspace_id == UUID(workspace_id))
+            records = (await db.execute(query)).scalars().all()
+        return {"jobs": [r.to_dict() for r in records], "total": len(records)}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise real_mode_error(exc, "list_jobs")
+
+
+@router.get("/jobs/{job_id}")
+async def get_job(job_id: str):
+    """Status of one engine job."""
+    try:
+        from models.job import JobRecord
+        async with get_db_context() as db:
+            record = (await db.execute(
+                select(JobRecord).where(JobRecord.id == job_id)
+            )).scalar_one_or_none()
+        if not record:
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Job not found"})
+        return record.to_dict()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise real_mode_error(exc, "get_job")
 
 
 @router.get("/{document_id}")
@@ -158,8 +198,8 @@ async def reprocess_document(document_id: str, background_tasks: BackgroundTasks
     except Exception as exc:
         raise real_mode_error(exc, "reprocess_document")
 
-    background_tasks.add_task(_process_document_background, document_id, workspace_id)
-    return {"id": document_id, "status": "processing", "message": "Reprocessing started."}
+    job_id = await _submit_processing(document_id, workspace_id, reprocess=True)
+    return {"id": document_id, "status": "processing", "job_id": job_id, "message": "Reprocessing started."}
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -200,51 +240,20 @@ async def trigger_processing(document_id: str, background_tasks: BackgroundTasks
     except Exception as exc:
         raise real_mode_error(exc, "trigger_processing")
 
-    background_tasks.add_task(_process_document_background, document_id, workspace_id)
-    return {"id": document_id, "status": "processing", "message": "Processing started."}
+    job_id = await _submit_processing(document_id, workspace_id)
+    return {"id": document_id, "status": "processing", "job_id": job_id, "message": "Processing started."}
 
 
-# ---------------------------------------------------------------------------
-# Background processing
-# ---------------------------------------------------------------------------
-
-async def _process_document_background(document_id: str, workspace_id: str) -> None:
-    """Parse → chunk → embed → store. Marks failed on error."""
-    from core.database import get_db_context
-    from models.document import Document, DocumentStatus
-    from sqlalchemy import update as _update
-
-    # Mark processing
-    try:
-        async with get_db_context() as db:
-            await db.execute(
-                _update(Document).where(Document.id == document_id)
-                .values(status=DocumentStatus.PROCESSING)
-            )
-            await db.commit()
-    except Exception as exc:
-        logger.warning("process_doc status update error: %s", exc)
-        return
-
-    try:
-        from engine.document_processor import get_document_processor
-        import uuid as _uuid
-        result = await get_document_processor().process_document(
-            _uuid.UUID(document_id), _uuid.UUID(workspace_id)
-        )
-        if result.success:
-            logger.info("document_processed id=%s chunks=%s", document_id, result.chunk_count)
-        else:
-            logger.warning("document_failed id=%s error=%s", document_id, result.error)
-    except Exception as exc:
-        logger.warning("document_pipeline_error: %s", exc)
-        try:
-            async with get_db_context() as db:
-                await db.execute(
-                    _update(Document).where(Document.id == document_id)
-                    .values(status=DocumentStatus.FAILED, error_message=str(exc))
-                )
-                await db.commit()
-        except Exception:
-            pass
+async def _submit_processing(document_id: str, workspace_id: str, reprocess: bool = False) -> str:
+    """Enqueue document processing on the deterministic engine worker pool."""
+    from engine.workers import get_worker_pool
+    return await get_worker_pool().submit(
+        "process_document",
+        {
+            "document_id": str(document_id),
+            "workspace_id": str(workspace_id),
+            "reprocess": reprocess,
+        },
+        workspace_id=UUID(str(workspace_id)),
+    )
 
