@@ -7,23 +7,30 @@ from typing import Optional, Dict, Any
 from uuid import uuid4
 
 from jose import jwt, JWTError
-from passlib.context import CryptContext
 from pydantic import SecretStr
 
 from core.config import settings
 
-# Password hashing context using bcrypt
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# Password hashing — direct bcrypt to avoid passlib/bcrypt version incompatibility
+import bcrypt as _bcrypt_lib
 
 
 def hash_password(password: str) -> str:
     """Hash a password using bcrypt."""
-    return pwd_context.hash(password)
+    return _bcrypt_lib.hashpw(
+        password.encode("utf-8"), _bcrypt_lib.gensalt()
+    ).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a plain password against its hash."""
-    return pwd_context.verify(plain_password, hashed_password)
+    try:
+        return _bcrypt_lib.checkpw(
+            plain_password.encode("utf-8"),
+            hashed_password.encode("utf-8"),
+        )
+    except Exception:
+        return False
 
 
 def create_access_token(

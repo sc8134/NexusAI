@@ -64,17 +64,18 @@ async def lifespan(app: FastAPI):
         async with get_db_context() as db:
             existing = (await db.execute(select(User).where(User.id == DEV_USER_ID))).scalar_one_or_none()
             if not existing:
+                from core.security import hash_password
                 dev_user = User(
                     id=DEV_USER_ID,
                     email="dev@nexus.local",
-                    password_hash="dev-no-password",
+                    password_hash=hash_password("DevPassword1!"),
                     full_name="Dev User",
                     is_active=True,
                     is_verified=True,
                 )
                 db.add(dev_user)
                 await db.commit()
-                logger.info("Dev user seeded")
+                logger.info("Dev user seeded (password: DevPassword1!)")
 
     except Exception as exc:
         logger.warning("Database init failed: %s", exc)
