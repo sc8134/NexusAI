@@ -181,14 +181,17 @@ class DocumentProcessor:
         except Exception as e:
             failed_stage = progress.stage
             logger.error("document_processing_failed id=%s error=%s stage=%s", document_id, e, failed_stage.value)
-            
+
             await update_progress(
                 ProcessingStage.FAILED, 
                 0, 
                 f"Processing failed: {str(e)}", 
                 error=str(e)
             )
-            
+
+            # Persist the failure so the document does not stay PENDING forever
+            await self._mark_document_failed(document_id, str(e))
+
             processing_time = (time.perf_counter() - start_time) * 1000
             
             return ProcessingResult(
@@ -198,6 +201,25 @@ class DocumentProcessor:
                 error=str(e),
                 stage=ProcessingStage.FAILED,
             )
+
+    async def _mark_document_failed(self, document_id: UUID, error: str) -> None:
+        """Write FAILED status and error to the document row. Never raises."""
+        try:
+            from datetime import datetime, timezone
+
+            async with get_db_context() as session:
+                await session.execute(
+                    update(Document)
+                    .where(Document.id == document_id)
+                    .values(
+                        status=DocumentStatus.FAILED,
+                        error_message=error[:1000],
+                        processed_at=datetime.now(timezone.utc),
+                    )
+                )
+                await session.commit()
+        except Exception as db_error:
+            logger.error("mark_document_failed_db_error id=%s error=%s", document_id, db_error)
     
     async def _parse_document(self, document_id: UUID, workspace_id: UUID) -> ParsedDocument:
         """Parse document and extract text."""
@@ -214,10 +236,13 @@ class DocumentProcessor:
             if str(document.workspace_id) != str(workspace_id):
                 raise FileProcessingError("Document workspace mismatch")
             
-            # Parse file
+            # Parse file (resolve and contain within the storage root — no traversal)
             from pathlib import Path
             from services.file_storage import _storage_root
-            file_path = _storage_root() / document.storage_path
+            storage_root = _storage_root().resolve()
+            file_path = (storage_root / document.storage_path).resolve()
+            if not file_path.is_relative_to(storage_root):
+                raise FileProcessingError(f"Invalid storage path: {document.storage_path}")
             
             if not file_path.exists():
                 raise FileProcessingError(f"File not found: {file_path}")

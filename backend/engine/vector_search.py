@@ -307,8 +307,10 @@ class VectorSearchService:
         if document_ids:
             stmt = stmt.where(Chunk.document_id.in_(document_ids))
 
-        stmt = stmt.limit(self.config.rerank_top_k)  # Fetch more for local ranking
-        
+        # No arbitrary pre-limit: score every chunk in the workspace so the
+        # best matches actually surface. This path is O(workspace) in Python
+        # by design and is off by default (enable_semantic=False on SQLite
+        # deployments without pgvector).
         result = await session.execute(stmt)
         rows = result.all()
 
@@ -472,6 +474,7 @@ class VectorSearchService:
         document_ids: Optional[list[UUID]] = None,
         semantic_weight: Optional[float] = None,
         keyword_weight: Optional[float] = None,
+        similarity_threshold: Optional[float] = None,
         db: Optional[AsyncSession] = None,
     ) -> SearchResponse:
         """
@@ -522,6 +525,7 @@ class VectorSearchService:
             workspace_id=workspace_id,
             limit=fetch_limit,
             document_ids=document_ids,
+            similarity_threshold=similarity_threshold,
         )
         semantic_response, keyword_response = await asyncio.gather(
             semantic_task,
@@ -636,6 +640,7 @@ class VectorSearchService:
         search_type: str = "hybrid",
         limit: int = 10,
         document_ids: Optional[list[UUID]] = None,
+        similarity_threshold: Optional[float] = None,
         **kwargs,
     ) -> SearchResponse:
         """
@@ -647,6 +652,7 @@ class VectorSearchService:
             search_type: "semantic", "keyword", or "hybrid"
             limit: Max results
             document_ids: Optional document filter
+            similarity_threshold: Minimum cosine similarity (0-1)
             **kwargs: Additional parameters
             
         Returns:
@@ -661,11 +667,17 @@ class VectorSearchService:
                     limit=limit,
                     document_ids=document_ids,
                 )
-            return await self.semantic_search(query, workspace_id, limit, document_ids)
+            return await self.semantic_search(
+                query, workspace_id, limit, document_ids,
+                similarity_threshold=similarity_threshold,
+            )
         elif search_type == "keyword":
             return await self.keyword_search(query, workspace_id, limit, document_ids)
         elif search_type == "hybrid":
-            return await self.hybrid_search(query, workspace_id, limit, document_ids)
+            return await self.hybrid_search(
+                query, workspace_id, limit, document_ids,
+                similarity_threshold=similarity_threshold,
+            )
         else:
             raise ValueError(f"Unknown search type: {search_type}")
     

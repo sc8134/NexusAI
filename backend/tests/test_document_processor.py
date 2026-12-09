@@ -16,6 +16,17 @@ from engine.document_parser import ParsedDocument
 from engine.chunker import TextChunk, ChunkConfig, ChunkingStrategy
 from models.document import Document, DocumentStatus
 
+from pathlib import Path
+
+
+@pytest.fixture(autouse=True)
+def storage_root(tmp_path, monkeypatch):
+    """Point _storage_root at a temp dir so containment checks pass with
+    relative storage paths like 'uploads/test.pdf'."""
+    import services.file_storage
+    monkeypatch.setattr(services.file_storage, "_storage_root", lambda: tmp_path)
+
+
 
 class TestDocumentProcessor:
     """Tests for document processor."""
@@ -97,7 +108,7 @@ class TestDocumentProcessor:
             mock_doc = Document(
                 id=doc_id,
                 workspace_id=ws_id,
-                storage_path="/tmp/test.pdf",
+                storage_path="uploads/test.pdf",
                 mime_type="application/pdf",
                 status=DocumentStatus.PENDING,
             )
@@ -138,7 +149,7 @@ class TestDocumentProcessor:
         mock_doc = Document(
             id=doc_id,
             workspace_id=ws_id,
-            storage_path="/tmp/test.pdf",
+            storage_path="uploads/test.pdf",
             mime_type="application/pdf",
             status=DocumentStatus.PENDING,
         )
@@ -182,6 +193,30 @@ class TestDocumentProcessor:
         assert result.error is not None
         assert "not found" in result.error.lower()
         assert result.stage == ProcessingStage.FAILED
+
+    @pytest.mark.asyncio
+    async def test_process_document_failure_marks_document_failed(self, processor):
+        """A failed pipeline must persist FAILED status on the document row."""
+        doc_id = uuid4()
+        ws_id = uuid4()
+
+        mark_failed = AsyncMock()
+        processor._mark_document_failed = mark_failed
+
+        with patch("engine.document_processor.get_db_context") as mock_db:
+            mock_session = AsyncMock()
+            mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_session.execute = AsyncMock(
+                return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=None))
+            )
+            result = await processor.process_document(doc_id, ws_id)
+
+        assert result.success is False
+        mark_failed.assert_awaited_once()
+        args = mark_failed.await_args.args
+        assert args[0] == doc_id
+        assert "not found" in str(args[1]).lower()
     
     @pytest.mark.asyncio
     async def test_process_document_workspace_mismatch(self, processor):
@@ -198,7 +233,7 @@ class TestDocumentProcessor:
             mock_doc = Document(
                 id=doc_id,
                 workspace_id=other_ws_id,  # Different workspace
-                storage_path="/tmp/test.pdf",
+                storage_path="uploads/test.pdf",
                 mime_type="application/pdf",
             )
             mock_session.execute = AsyncMock(
@@ -224,7 +259,7 @@ class TestDocumentProcessor:
             mock_doc = Document(
                 id=doc_id,
                 workspace_id=ws_id,
-                storage_path="/tmp/nonexistent.pdf",
+                storage_path="uploads/nonexistent.pdf",
                 mime_type="application/pdf",
             )
             mock_session.execute = AsyncMock(
@@ -253,7 +288,7 @@ class TestDocumentProcessor:
             mock_doc = Document(
                 id=doc_id,
                 workspace_id=ws_id,
-                storage_path="/tmp/test.pdf",
+                storage_path="uploads/test.pdf",
                 mime_type="application/pdf",
             )
             mock_session.execute = AsyncMock(
@@ -287,7 +322,7 @@ class TestDocumentProcessor:
             mock_doc = Document(
                 id=doc_id,
                 workspace_id=ws_id,
-                storage_path="/tmp/test.pdf",
+                storage_path="uploads/test.pdf",
                 mime_type="application/pdf",
             )
             mock_session.execute = AsyncMock(
@@ -459,7 +494,7 @@ class TestDocumentProcessorIntegration:
             mock_doc = Document(
                 id=doc_id,
                 workspace_id=ws_id,
-                storage_path="/tmp/test.txt",
+                storage_path="uploads/test.txt",
                 mime_type="text/plain",
             )
             mock_session.execute = AsyncMock(
@@ -537,7 +572,7 @@ class TestProcessorPerformance:
             mock_doc = Document(
                 id=doc_id,
                 workspace_id=ws_id,
-                storage_path="/tmp/test.pdf",
+                storage_path="uploads/test.pdf",
                 mime_type="application/pdf",
             )
             mock_session.execute = AsyncMock(
@@ -549,3 +584,40 @@ class TestProcessorPerformance:
         
         assert result.processing_time_ms > 0
         assert result.processing_time_ms < 10000  # Should be fast with mocks
+
+
+class TestStoragePathContainment:
+    """storage_path must never escape the storage root."""
+
+    @pytest.mark.asyncio
+    async def test_traversal_storage_path_rejected(self):
+        # Minimal mocks: the pipeline must fail at the path check, before
+        # any parser/chunker/embedding work happens.
+        mock_parser = MagicMock()
+        mock_chunker = MagicMock()
+        proc = DocumentProcessor(
+            chunker=mock_chunker,
+            embedding_service=AsyncMock(),
+            enable_embeddings=True,
+        )
+        proc.document_parser = mock_parser
+
+        doc_id = uuid4()
+        ws_id = uuid4()
+        mock_doc = Document(
+            id=doc_id, workspace_id=ws_id,
+            storage_path="../../secrets.txt", mime_type="text/plain",
+        )
+
+        with patch("engine.document_processor.get_db_context") as mock_db:
+            mock_session = AsyncMock()
+            mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_session.execute = AsyncMock(
+                return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=mock_doc))
+            )
+            with patch("pathlib.Path.exists", return_value=True):
+                result = await proc.process_document(doc_id, ws_id)
+
+        assert result.success is False
+        assert "invalid storage path" in (result.error or "").lower()

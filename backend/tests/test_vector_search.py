@@ -486,3 +486,61 @@ class TestNativeHybridSearch:
         assert response.search_type == "keyword"
         service.keyword_search.assert_awaited_once()
         service.semantic_search.assert_not_awaited()
+
+
+class TestSimilarityThresholdForwarding:
+    """search() must forward similarity_threshold to the underlying engines."""
+
+    @pytest.mark.asyncio
+    async def test_semantic_branch_forwards_threshold(self):
+        from uuid import uuid4
+        from engine.vector_search import VectorSearchService, SearchConfig, SearchResponse
+
+        service = VectorSearchService(config=SearchConfig(enable_semantic=True))
+        service.semantic_search = AsyncMock(return_value=SearchResponse(
+            results=[], total_found=0, query="q", search_type="semantic", latency_ms=0.0,
+        ))
+
+        await service.search("q", uuid4(), search_type="semantic", limit=5,
+                             similarity_threshold=0.8)
+
+        service.semantic_search.assert_awaited_once()
+        kwargs = service.semantic_search.await_args.kwargs
+        assert kwargs.get("similarity_threshold") == 0.8
+
+    @pytest.mark.asyncio
+    async def test_hybrid_branch_forwards_threshold(self):
+        from uuid import uuid4
+        from engine.vector_search import VectorSearchService, SearchConfig, SearchResponse
+
+        service = VectorSearchService(config=SearchConfig(enable_semantic=True))
+        service.hybrid_search = AsyncMock(return_value=SearchResponse(
+            results=[], total_found=0, query="q", search_type="hybrid", latency_ms=0.0,
+        ))
+
+        await service.search("q", uuid4(), search_type="hybrid", limit=5,
+                             similarity_threshold=0.75)
+
+        service.hybrid_search.assert_awaited_once()
+        kwargs = service.hybrid_search.await_args.kwargs
+        assert kwargs.get("similarity_threshold") == 0.75
+
+    @pytest.mark.asyncio
+    async def test_hybrid_passes_threshold_to_semantic_leg(self):
+        from uuid import uuid4
+        from engine.vector_search import VectorSearchService, SearchConfig, SearchResponse
+
+        service = VectorSearchService(config=SearchConfig(enable_semantic=True))
+        service.semantic_search = AsyncMock(return_value=SearchResponse(
+            results=[], total_found=0, query="q", search_type="semantic", latency_ms=0.0,
+        ))
+        service.keyword_search = AsyncMock(return_value=SearchResponse(
+            results=[], total_found=0, query="q", search_type="keyword", latency_ms=0.0,
+        ))
+
+        response = await service.hybrid_search(
+            "q", uuid4(), limit=5, similarity_threshold=0.9,
+        )
+        assert response is not None
+        kwargs = service.semantic_search.await_args.kwargs
+        assert kwargs.get("similarity_threshold") == 0.9

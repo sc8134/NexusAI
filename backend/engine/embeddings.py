@@ -86,6 +86,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
         self.config = config
         self._client: Optional[ollama.AsyncClient] = None
         self._dimensions_cache: Optional[int] = None
+        self._probed = False
 
     async def _get_client(self) -> ollama.AsyncClient:
         if self._client is None:
@@ -110,6 +111,29 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
             self._dimensions_cache = self._MODEL_DIMS.get(self.config.ollama_model, 768)
         return self._dimensions_cache
 
+    async def _probe_dimensions(self) -> int:
+        """Measure the real dimension from one embed call; cache it.
+
+        The static map is only a pre-probe default: if the configured model
+        is unknown, the map guesses 768, which would mismatch the stored
+        vectors. The first real batch settles it.
+        """
+        if not self._probed:
+            try:
+                client = await self._get_client()
+                response = await client.embed(
+                    model=self.config.ollama_model,
+                    input=["dimension probe"],
+                )
+                if response.embeddings:
+                    self._dimensions_cache = len(response.embeddings[0])
+            except Exception as exc:
+                logger.warning("dimension_probe_failed using=%s error=%s",
+                               self._dimensions_cache, exc)
+            finally:
+                self._probed = True
+        return self._dimensions_cache or 768
+
     @property
     def model_name(self) -> str:
         return self.config.ollama_model
@@ -132,6 +156,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
 
         await self._ensure_model()
         client = await self._get_client()
+        measured_dimensions = await self._probe_dimensions()
 
         start_time = time.perf_counter()
         all_embeddings: list[list[float]] = []
@@ -153,7 +178,7 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
             provider=self.provider_name,
             token_count=total_tokens,
             latency_ms=latency_ms,
-            dimensions=self.dimensions,
+            dimensions=measured_dimensions,
         )
 
     async def _embed_batch(

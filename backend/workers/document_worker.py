@@ -123,20 +123,7 @@ async def process_document_job(
                 "processing_time_ms": result.processing_time_ms,
             }
         else:
-            # Mark document as failed
-            from core.database import get_db_context
-            from sqlalchemy import update
-            async with get_db_context() as session:
-                await session.execute(
-                    update(Document)
-                    .where(Document.id == doc_uuid)
-                    .values(
-                        status=DocumentStatus.FAILED,
-                        error_message=result.error,
-                    )
-                )
-                await session.commit()
-            
+            # The processor itself persists FAILED status on the document row
             registry.update_job_status(job_id, JobStatus.FAILED, error=result.error)
             logger.error(
                 "job_failed",
