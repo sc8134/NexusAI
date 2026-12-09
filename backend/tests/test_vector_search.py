@@ -94,7 +94,7 @@ class TestVectorSearchService:
         mock_session = AsyncMock()
         mock_session.execute = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
         
-        with patch("services.vector_search.get_db_context") as mock_db:
+        with patch("engine.vector_search.get_db_context") as mock_db:
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
             
@@ -116,7 +116,7 @@ class TestVectorSearchService:
         mock_session = AsyncMock()
         mock_session.execute = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
         
-        with patch("services.vector_search.get_db_context") as mock_db:
+        with patch("engine.vector_search.get_db_context") as mock_db:
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
             
@@ -324,7 +324,7 @@ class TestVectorSearchDatabase:
         mock_result.all.return_value = []
         mock_session.execute = AsyncMock(return_value=mock_result)
         
-        with patch("services.vector_search.get_db_context") as mock_db:
+        with patch("engine.vector_search.get_db_context") as mock_db:
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
             
@@ -361,7 +361,7 @@ class TestVectorSearchDatabase:
             ])),
         ]
         
-        with patch("services.vector_search.get_db_context") as mock_db:
+        with patch("engine.vector_search.get_db_context") as mock_db:
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
             

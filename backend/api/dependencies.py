@@ -70,20 +70,18 @@ def get_vector_search_service():
     try:
         from engine.vector_search import get_vector_search_service as _real
         return _real()
-    except Exception as exc:
-        logger.warning("VectorSearch unavailable: %s", exc)
-        from mock.adapters import MockVectorSearch
-        return MockVectorSearch()
+    except Exception:
+        logger.exception("VectorSearch unavailable in real mode")
+        raise
 
 
 def get_document_processor():
     try:
         from engine.document_processor import get_document_processor as _real
         return _real()
-    except Exception as exc:
-        logger.warning("DocumentProcessor unavailable: %s", exc)
-        from mock.adapters import MockDocumentProcessor
-        return MockDocumentProcessor()
+    except Exception:
+        logger.exception("DocumentProcessor unavailable in real mode")
+        raise
 
 
 async def get_db():

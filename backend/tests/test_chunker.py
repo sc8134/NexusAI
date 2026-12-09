@@ -358,3 +358,39 @@ class TestChunkerPerformance:
 
         assert len(chunks) > 50
         assert all(c.token_count <= config.max_chunk_size for c in chunks)
+
+
+class TestTokenCounterFallback:
+    """Without tiktoken, chunking must still produce real text, not placeholders."""
+
+    def test_fixed_size_without_tiktoken_returns_real_words(self):
+        from engine.chunker import TextChunker, ChunkConfig, ChunkingStrategy
+
+        config = ChunkConfig(strategy=ChunkingStrategy.FIXED_SIZE, chunk_size=6, chunk_overlap=1)
+        chunker = TextChunker(config)
+        for strategy in chunker._chunkers.values():
+            strategy.token_counter._encoding = None  # simulate missing tiktoken
+
+        text = " ".join(f"word{i}" for i in range(60))
+        chunks = chunker.chunk(text)
+
+        assert len(chunks) >= 2
+        joined = " ".join(c.content for c in chunks)
+        assert "[token]" not in joined
+        assert "word0" in joined and "word59" in joined
+
+    def test_decode_fallback_round_trip(self):
+        from engine.chunker import TokenCounter
+
+        counter = TokenCounter()
+        counter._encoding = None
+        text = "alpha beta gamma delta"
+        tokens = counter.encode(text)
+        assert counter.decode(tokens) == text
+
+    def test_count_fallback(self):
+        from engine.chunker import TokenCounter
+
+        counter = TokenCounter()
+        counter._encoding = None
+        assert counter.count("one two three") == 3

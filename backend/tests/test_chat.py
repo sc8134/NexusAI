@@ -223,7 +223,7 @@ async def client(tmp_path, monkeypatch):
         tokens_used=3,
     ))
     monkeypatch.setattr(
-        "services.cross_doc_synthesis.get_cross_doc_synthesis_service",
+        "engine.cross_doc_synthesis.get_cross_doc_synthesis_service",
         lambda **kwargs: fake_synthesis,
     )
 

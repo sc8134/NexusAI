@@ -87,7 +87,7 @@ class TestDocumentProcessor:
         async def progress_callback(progress):
             progress_updates.append(progress)
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_session.add_all = MagicMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
@@ -143,7 +143,7 @@ class TestDocumentProcessor:
             status=DocumentStatus.PENDING,
         )
 
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_session.add_all = MagicMock()
             mock_session.execute = AsyncMock(
@@ -167,7 +167,7 @@ class TestDocumentProcessor:
         doc_id = uuid4()
         ws_id = uuid4()
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -190,7 +190,7 @@ class TestDocumentProcessor:
         ws_id = uuid4()
         other_ws_id = uuid4()
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -216,7 +216,7 @@ class TestDocumentProcessor:
         doc_id = uuid4()
         ws_id = uuid4()
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -245,7 +245,7 @@ class TestDocumentProcessor:
         
         mock_chunker.chunk = MagicMock(return_value=[])
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -278,7 +278,7 @@ class TestDocumentProcessor:
             side_effect=Exception("Embedding service unavailable")
         )
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_session.add_all = MagicMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
@@ -310,7 +310,7 @@ class TestDocumentProcessor:
         doc_id = uuid4()
         ws_id = uuid4()
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -335,7 +335,7 @@ class TestDocumentProcessor:
         """Test deleting document chunks."""
         doc_id = uuid4()
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
             mock_db.return_value.__aexit__ = AsyncMock(return_value=None)
@@ -450,7 +450,7 @@ class TestDocumentProcessorIntegration:
         doc_id = uuid4()
         ws_id = uuid4()
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_session.add_all = MagicMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)
@@ -528,7 +528,7 @@ class TestProcessorPerformance:
         doc_id = uuid4()
         ws_id = uuid4()
         
-        with patch("services.document_processor.get_db_context") as mock_db:
+        with patch("engine.document_processor.get_db_context") as mock_db:
             mock_session = AsyncMock()
             mock_session.add_all = MagicMock()
             mock_db.return_value.__aenter__ = AsyncMock(return_value=mock_session)

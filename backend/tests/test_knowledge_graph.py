@@ -293,7 +293,7 @@ class TestLLMExtractionFallback:
 
     @pytest.mark.asyncio
     async def test_connection_error_returns_none(self):
-        with patch("services.knowledge_graph._extract_entities_llm", new_callable=AsyncMock) as mock_fn:
+        with patch("engine.knowledge_graph._extract_entities_llm", new_callable=AsyncMock) as mock_fn:
             mock_fn.return_value = None
             result = await mock_fn("Some text.")
             assert result is None
@@ -301,7 +301,7 @@ class TestLLMExtractionFallback:
     @pytest.mark.asyncio
     async def test_hybrid_works_without_ollama(self):
         with patch(
-            "services.knowledge_graph._extract_entities_llm",
+            "engine.knowledge_graph._extract_entities_llm",
             new_callable=AsyncMock,
         ) as mock_llm:
             entities, rels = await extract_entities_hybrid(
@@ -315,7 +315,7 @@ class TestLLMExtractionFallback:
     @pytest.mark.asyncio
     async def test_hybrid_llm_overlay_can_be_enabled_explicitly(self):
         with patch(
-            "services.knowledge_graph._extract_entities_llm",
+            "engine.knowledge_graph._extract_entities_llm",
             new_callable=AsyncMock,
             return_value={"entities": [], "relationships": []},
         ) as mock_llm:
@@ -390,7 +390,7 @@ class TestKnowledgeGraphAPI:
             async_sessionmaker(engine, expire_on_commit=False, autoflush=False),
         )
         monkeypatch.setattr(
-            "services.knowledge_graph._extract_entities_llm",
+            "engine.knowledge_graph._extract_entities_llm",
             AsyncMock(return_value=None),
         )
 

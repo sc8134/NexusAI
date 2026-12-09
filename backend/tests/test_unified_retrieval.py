@@ -193,8 +193,8 @@ class TestUnifiedRetrievalService:
         """Test graph entity retrieval and expansion."""
         config = UnifiedConfig(enable_graph=True, enable_vector=False)
 
-        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
-             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+        with patch("engine.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("engine.unified_retrieval.get_graph_data") as mock_get_graph:
 
             mock_get_entities.return_value = [
                 {"id": "e1", "name": "Python", "type": "technology", "confidence": 0.9, "frequency": 10},
@@ -231,8 +231,8 @@ class TestUnifiedRetrievalService:
     ):
         config = UnifiedConfig(enable_graph=True, enable_vector=False, graph_hops=1)
 
-        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
-             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+        with patch("engine.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("engine.unified_retrieval.get_graph_data") as mock_get_graph:
             mock_get_entities.return_value = [
                 {"id": "e1", "name": "Python", "type": "technology", "confidence": 0.9, "frequency": 10},
                 {"id": "e2", "name": "FastAPI", "type": "technology", "confidence": 0.85, "frequency": 8},
@@ -264,8 +264,8 @@ class TestUnifiedRetrievalService:
         """Test 2-hop graph expansion from seed entities."""
         config = UnifiedConfig(enable_graph=True, enable_vector=False, graph_hops=2)
 
-        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
-             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+        with patch("engine.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("engine.unified_retrieval.get_graph_data") as mock_get_graph:
 
             # 4 entities in a chain: A -> B -> C -> D
             mock_get_entities.return_value = [
@@ -307,8 +307,8 @@ class TestUnifiedRetrievalService:
         """Test graph retrieval when no entities match query."""
         config = UnifiedConfig(enable_graph=True, enable_vector=False)
 
-        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
-             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+        with patch("engine.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("engine.unified_retrieval.get_graph_data") as mock_get_graph:
 
             mock_get_entities.return_value = [
                 {"id": "e1", "name": "Python", "type": "technology", "confidence": 0.9, "frequency": 10},
@@ -344,8 +344,8 @@ class TestUnifiedRetrievalService:
             latency_ms=50.0,
         )
 
-        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
-             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+        with patch("engine.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("engine.unified_retrieval.get_graph_data") as mock_get_graph:
 
             mock_get_entities.return_value = [
                 {"id": "e1", "name": "Python", "type": "technology", "confidence": 0.9, "frequency": 10},
@@ -396,8 +396,8 @@ class TestUnifiedRetrievalService:
             latency_ms=50.0,
         )
 
-        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
-             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+        with patch("engine.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("engine.unified_retrieval.get_graph_data") as mock_get_graph:
 
             mock_get_entities.return_value = [
                 {"id": "e1", "name": "Python", "type": "technology", "confidence": 0.95, "frequency": 20},  # Very high confidence
@@ -420,8 +420,8 @@ class TestUnifiedRetrievalService:
         """Test that seed entities (matched in query) get a score boost."""
         config = UnifiedConfig(enable_graph=True, enable_vector=False)
 
-        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
-             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+        with patch("engine.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("engine.unified_retrieval.get_graph_data") as mock_get_graph:
 
             mock_get_entities.return_value = [
                 {"id": "e1", "name": "Python", "type": "technology", "confidence": 0.9, "frequency": 10},
@@ -584,8 +584,8 @@ class TestUnifiedRetrievalIntegration:
             latency_ms=50.0,
         )
 
-        with patch("services.unified_retrieval.get_entity_list") as mock_get_entities, \
-             patch("services.unified_retrieval.get_graph_data") as mock_get_graph:
+        with patch("engine.unified_retrieval.get_entity_list") as mock_get_entities, \
+             patch("engine.unified_retrieval.get_graph_data") as mock_get_graph:
 
             # Graph has structured relationships
             mock_get_entities.return_value = [

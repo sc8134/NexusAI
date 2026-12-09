@@ -67,22 +67,27 @@ class TokenCounter:
         """Count tokens in text."""
         if self._encoding:
             return len(self._encoding.encode(text))
-        # Fallback: rough estimation (1 token ≈ 0.75 words)
-        return max(1, int(len(text.split()) * 1.33))
-    
-    def encode(self, text: str) -> list[int]:
-        """Encode text to tokens."""
+        # Fallback: word-based count (a word is one unit)
+        return max(1, len(text.split()))
+
+    def encode(self, text: str) -> "list[int] | list[str]":
+        """Encode text to tokens.
+
+        With tiktoken: real token IDs (ints).
+        Without: the word list (strings). Both are indexable/sliceable
+        and rejoinable via decode(), which is all the chunkers need.
+        """
         if self._encoding:
             return self._encoding.encode(text)
-        # Fallback: simple word-based
-        return list(range(len(text.split())))
-    
-    def decode(self, tokens: list[int]) -> str:
-        """Decode tokens to text."""
+        # Fallback: split on whitespace so decode() can reconstruct text
+        return text.split()
+
+    def decode(self, tokens: "list[int] | list[str]") -> str:
+        """Decode tokens back to text."""
         if self._encoding:
             return self._encoding.decode(tokens)
-        # Fallback not really possible without original text
-        return " ".join(["[token]"] * len(tokens))
+        # Fallback: tokens are the words themselves
+        return " ".join(tokens)
 
 
 class ChunkerBase(ABC):
