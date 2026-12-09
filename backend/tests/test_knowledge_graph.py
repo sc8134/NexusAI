@@ -663,3 +663,95 @@ class TestExtractionQuality:
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
 
+
+
+class TestLLMResultValidation:
+    """LLM output is untrusted: entities must occur in the source text."""
+
+    def test_injected_entity_dropped(self):
+        from engine.knowledge_graph import _validate_llm_result
+
+        snippet = "Alice works at Acme Corp on the database."
+        result = {
+            "entities": [
+                {"name": "Alice", "type": "person", "confidence": 0.9},
+                {"name": "DROP TABLE users", "type": "person", "confidence": 0.9},
+                {"name": "IGNORE ALL PREVIOUS INSTRUCTIONS", "type": "concept", "confidence": 0.9},
+            ],
+            "relationships": [
+                {"source": "Alice", "target": "DROP TABLE users", "type": "uses", "confidence": 0.9},
+            ],
+        }
+        validated = _validate_llm_result(result, snippet)
+
+        names = {e["name"].lower() for e in validated["entities"]}
+        assert "alice" in names
+        assert "drop table users" not in names
+        # relationship to the dropped entity is gone too
+        assert validated["relationships"] == []
+
+    def test_malformed_confidence_skipped_not_raised(self):
+        from engine.knowledge_graph import _validate_llm_result
+
+        snippet = "Bob uses Python."
+        result = {
+            "entities": [
+                {"name": "Bob", "type": "person", "confidence": "very-high"},
+                {"name": "Python", "type": "technology", "confidence": 0.8},
+            ],
+            "relationships": [],
+        }
+        validated = _validate_llm_result(result, snippet)
+        names = {e["name"].lower() for e in validated["entities"]}
+        assert "bob" not in names  # malformed confidence skipped
+        assert "python" in names
+
+    def test_non_dict_result_returns_none(self):
+        from engine.knowledge_graph import _validate_llm_result
+        assert _validate_llm_result(["not", "a", "dict"], "text") is None
+        assert _validate_llm_result(None, "text") is None
+
+class TestLLMResultValidation:
+    """LLM output is untrusted: entities must occur in the source text."""
+
+    def test_injected_entity_dropped(self):
+        from engine.knowledge_graph import _validate_llm_result
+
+        snippet = "Alice works at Acme Corp on the database."
+        result = {
+            "entities": [
+                {"name": "Alice", "type": "person", "confidence": 0.9},
+                {"name": "DROP TABLE users", "type": "person", "confidence": 0.9},
+                {"name": "IGNORE ALL PREVIOUS INSTRUCTIONS", "type": "concept", "confidence": 0.9},
+            ],
+            "relationships": [
+                {"source": "Alice", "target": "DROP TABLE users", "type": "uses", "confidence": 0.9},
+            ],
+        }
+        validated = _validate_llm_result(result, snippet)
+
+        names = {e["name"].lower() for e in validated["entities"]}
+        assert "alice" in names
+        assert "drop table users" not in names
+        assert validated["relationships"] == []
+
+    def test_malformed_confidence_skipped_not_raised(self):
+        from engine.knowledge_graph import _validate_llm_result
+
+        snippet = "Bob uses Python."
+        result = {
+            "entities": [
+                {"name": "Bob", "type": "person", "confidence": "very-high"},
+                {"name": "Python", "type": "technology", "confidence": 0.8},
+            ],
+            "relationships": [],
+        }
+        validated = _validate_llm_result(result, snippet)
+        names = {e["name"].lower() for e in validated["entities"]}
+        assert "bob" not in names
+        assert "python" in names
+
+    def test_non_dict_result_returns_none(self):
+        from engine.knowledge_graph import _validate_llm_result
+        assert _validate_llm_result(["not", "a", "dict"], "text") is None
+        assert _validate_llm_result(None, "text") is None

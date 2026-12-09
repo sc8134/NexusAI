@@ -341,10 +341,13 @@ async def _extract_entities_llm(text: str, max_chars: int = 2000) -> Optional[di
     try:
         import ollama as _ollama  # noqa: PLC0415
 
-        client = _ollama.AsyncClient()
+        client = _ollama.AsyncClient(
+            host=settings.OLLAMA_BASE_URL,
+            timeout=60.0,
+        )
         snippet = text[:max_chars]
         response = await client.chat(
-            model="qwen3:8b",
+            model=settings.OLLAMA_GRAPH_MODEL,
             messages=[{"role": "user", "content": _LLM_PROMPT + snippet}],
             options={"temperature": 0.0, "num_predict": 1024},
         )
@@ -355,7 +358,9 @@ async def _extract_entities_llm(text: str, max_chars: int = 2000) -> Optional[di
             raw = re.sub(r"^```[a-z]*\n?", "", raw)
             raw = re.sub(r"\n?```$", "", raw.rstrip())
 
-        return json.loads(raw)
+        parsed = json.loads(raw)
+        parsed = _validate_llm_result(parsed, snippet)
+        return parsed
 
     except (ImportError, ConnectionError, TimeoutError) as exc:
         logger.info("llm_extraction_skipped: Ollama not available (%s)", type(exc).__name__)
@@ -366,6 +371,63 @@ async def _extract_entities_llm(text: str, max_chars: int = 2000) -> Optional[di
     except Exception as exc:
         logger.warning("llm_extraction_failed: %s", exc)
         return None
+
+
+def _validate_llm_result(result: Optional[dict], snippet: str) -> Optional[dict]:
+    """
+    Treat the LLM's JSON as untrusted data (prompt-injection floor).
+
+    - Entities must literally occur in the source snippet.
+    - Relationship endpoints must survive entity filtering.
+    - Coerces/normalizes shapes; drops anything malformed instead of raising.
+    """
+    if not isinstance(result, dict):
+        return None
+
+    snippet_lower = snippet.lower()
+    entities = []
+    for e in result.get("entities", []) or []:
+        if not isinstance(e, dict):
+            continue
+        name = str(e.get("name", "")).strip()
+        if not name or len(name) > 200:
+            continue
+        if name.lower() not in snippet_lower:
+            continue  # hallucinated / injected name: not in the source text
+        try:
+            confidence = float(e.get("confidence", 0.6))
+        except (TypeError, ValueError):
+            continue
+        entities.append({
+            "name": name,
+            "type": str(e.get("type", "other")).lower()[:40],
+            "confidence": min(max(confidence, 0.0), 1.0),
+        })
+
+    valid_names = {e["name"].lower() for e in entities}
+
+    relationships = []
+    for r in result.get("relationships", []) or []:
+        if not isinstance(r, dict):
+            continue
+        src = str(r.get("source", "")).strip()
+        tgt = str(r.get("target", "")).strip()
+        if not src or not tgt:
+            continue
+        if src.lower() not in valid_names or tgt.lower() not in valid_names:
+            continue
+        try:
+            confidence = float(r.get("confidence", 0.5))
+        except (TypeError, ValueError):
+            continue
+        relationships.append({
+            "source": src,
+            "target": tgt,
+            "type": str(r.get("type", "co_occurs")).lower()[:40],
+            "confidence": min(max(confidence, 0.0), 1.0),
+        })
+
+    return {"entities": entities, "relationships": relationships}
 
 
 def _merge_rule_and_llm(
@@ -394,7 +456,10 @@ def _merge_rule_and_llm(
     for e in llm_result.get("entities", []):
         name = str(e.get("name", "")).strip()
         etype = str(e.get("type", "other")).lower()
-        conf = float(e.get("confidence", 0.7))
+        try:
+            conf = float(e.get("confidence", 0.7))
+        except (TypeError, ValueError):
+            continue  # malformed confidence: skip, never crash the graph build
         if not name or conf < 0.5:
             continue
         key = name.lower()
@@ -416,7 +481,10 @@ def _merge_rule_and_llm(
         src = str(r.get("source", "")).strip()
         tgt = str(r.get("target", "")).strip()
         rtype = str(r.get("type", "co_occurs")).lower()
-        conf = float(r.get("confidence", 0.6))
+        try:
+            conf = float(r.get("confidence", 0.6))
+        except (TypeError, ValueError):
+            continue
         if not src or not tgt or conf < 0.5:
             continue
         llm_rels.append({
@@ -496,14 +564,15 @@ async def build_knowledge_graph(workspace_id: str, incremental: bool = False) ->
                 await db.execute(delete(Entity).where(Entity.workspace_id == ws_uuid))
                 await db.commit()
 
-            # Process in batches to keep memory reasonable
-            batch_size = 50
+            # Extract per chunk: joining unrelated chunks into one text
+            # would fabricate co-occurrence relationships between entities
+            # that never shared a document, and would truncate the LLM
+            # window to the first ~2000 chars of a 50-chunk batch.
             all_entities: dict[str, dict] = {}
             all_relationships: list[dict] = []
 
-            for i in range(0, len(chunks), batch_size):
-                batch_text = " ".join(c.content for c in chunks[i:i + batch_size])
-                e_batch, r_batch = await extract_entities_hybrid(batch_text)
+            for chunk in chunks:
+                e_batch, r_batch = await extract_entities_hybrid(chunk.content)
                 for e in e_batch:
                     key = e["name"].lower()
                     if key in all_entities:

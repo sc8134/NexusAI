@@ -86,6 +86,7 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_EMBEDDINGS_ENABLED: bool = False
     OLLAMA_GRAPH_EXTRACTION_ENABLED: bool = False
+    OLLAMA_GRAPH_MODEL: str = "qwen3:8b"
 
     # Rate Limiting
     RATE_LIMIT_ENABLED: bool = True
