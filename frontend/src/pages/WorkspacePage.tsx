@@ -446,7 +446,7 @@ export function WorkspacePage() {
         <TabsContent value="knowledge-graph">
           <div className="flex justify-center p-8">
             <button
-              onClick={() => navigate(`/workspace/${workspaceId}/knowledge-graph`)}
+              onClick={() => navigate(`/knowledge-graph`)}
               className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
             >
               <Network className="h-5 w-5" />

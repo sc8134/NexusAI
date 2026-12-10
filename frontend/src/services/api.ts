@@ -359,7 +359,7 @@ export const searchApi = {
   /**
    * Perform semantic, keyword, or hybrid search
    */
-  search: (data: SearchRequest) => api.post<SearchResponse>("/search", data),
+  search: (data: SearchRequest) => api.post<SearchResponse>(`/search?workspace_id=${(data as any).workspace_id}`, data),
 
   /**
    * List documents (alias for documentApi.list)

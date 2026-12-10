@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { repositoryApi } from '../services/api'
+import { repositoryApi, workspaceApi } from '../services/api'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../components/ui/Card'
@@ -45,6 +45,12 @@ export function RepositoriesPage() {
   const [cloneToken, setCloneToken] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [filterStatus, setFilterStatus] = useState<string>('')
+
+  const { data: workspacesData } = useQuery({
+    queryKey: ['workspaces'],
+    queryFn: () => workspaceApi.list(),
+  })
+  const firstWorkspaceId = workspacesData?.data?.workspaces?.[0]?.id || ''
 
   const { data: reposData, isLoading } = useQuery({
     queryKey: ['repositories'],
@@ -233,7 +239,7 @@ export function RepositoriesPage() {
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setCloneDialogOpen(false)}>Cancel</Button>
-                <Button onClick={() => cloneMutation.mutate({ source_url: cloneUrl, branch: cloneBranch, access_token: cloneToken, workspace_id: 'ws-1' })} disabled={!cloneUrl || cloneMutation.isPending} loading={cloneMutation.isPending}>
+                <Button onClick={() => cloneMutation.mutate({ source_url: cloneUrl, branch: cloneBranch, access_token: cloneToken, workspace_id: firstWorkspaceId })} disabled={!cloneUrl || cloneMutation.isPending} loading={cloneMutation.isPending}>
                   Clone
                 </Button>
               </DialogFooter>

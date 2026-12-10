@@ -400,8 +400,115 @@ async def get_commits(repo_id: str):
     return {"commits": get_recent_commits(repo_path)}
 
 
-@router.get("/{repo_id}/search")
-async def search(repo_id: str, q: str = Query(..., description="Search query")):
+@router.get("/{repo_id}/stats")
+async def get_repo_stats(repo_id: str):
+    """Return language stats and code metrics."""
+    repo_path = await _resolve_path(repo_id)
+    if not is_mock_mode():
+        try:
+            from core.database import get_db_context
+            from models.repository import Repository
+            from sqlalchemy import select
+            async with get_db_context() as db:
+                repo = (await db.execute(select(Repository).where(Repository.id == repo_id))).scalar_one_or_none()
+            if repo:
+                langs = repo.language_stats or {}
+                total_lines = repo.total_lines or 0
+                total_files = repo.file_count or 0
+                languages = [{"language": k, "file_count": v.get("files", 0) if isinstance(v, dict) else 0,
+                               "line_count": v.get("lines", 0) if isinstance(v, dict) else 0,
+                               "percentage": v.get("percentage", 0) if isinstance(v, dict) else 0}
+                              for k, v in langs.items()]
+                return {
+                    "repository_id": repo_id,
+                    "total_files": total_files,
+                    "total_lines": total_lines,
+                    "total_symbols": 0,
+                    "total_references": 0,
+                    "complexity_score": 0.0,
+                    "documentation_coverage": 0.0,
+                    "languages": languages,
+                    "symbol_kinds": {},
+                }
+        except Exception as exc:
+            logger.warning("get_repo_stats error: %s", exc)
+    if repo_path:
+        stats = get_language_stats(repo_path)
+        return {
+            "repository_id": repo_id,
+            "total_files": sum(v.get("files", 0) for v in stats.values()) if isinstance(stats, dict) else 0,
+            "total_lines": sum(v.get("lines", 0) for v in stats.values()) if isinstance(stats, dict) else 0,
+            "total_symbols": 0,
+            "total_references": 0,
+            "complexity_score": 0.0,
+            "documentation_coverage": 0.0,
+            "languages": [{"language": k, "file_count": v.get("files", 0), "line_count": v.get("lines", 0), "percentage": v.get("percentage", 0)} for k, v in (stats if isinstance(stats, dict) else {}).items()],
+            "symbol_kinds": {},
+        }
+    raise _not_found()
+
+
+@router.get("/{repo_id}/files")
+async def get_files(repo_id: str, language: str = ""):
+    """Return list of repository files."""
+    repo_path = await _resolve_path(repo_id)
+    if not repo_path:
+        return []
+    tree = get_file_tree(repo_path)
+    return tree
+
+
+@router.get("/{repo_id}/symbols")
+async def get_symbols(repo_id: str, kind: str = "", limit: int = 200):
+    """Return code symbols (empty until full tree-sitter analysis is wired)."""
+    return []
+
+
+@router.get("/{repo_id}/symbols/search")
+async def search_symbols(repo_id: str, query: str = ""):
+    """Search symbols by name."""
+    repo_path = await _resolve_path(repo_id)
+    if not repo_path or not query:
+        return {"results": []}
+    results = search_code(repo_path, query)
+    return {"results": results}
+
+
+@router.get("/{repo_id}/architecture")
+async def get_architecture(repo_id: str):
+    """Return architecture graph (nodes + edges)."""
+    return {"nodes": [], "edges": []}
+
+
+@router.get("/{repo_id}/documentation")
+async def get_documentation(repo_id: str, doc_type: str = ""):
+    """Return generated documentation."""
+    return []
+
+
+@router.post("/{repo_id}/documentation")
+async def create_documentation(repo_id: str, data: dict = {}):
+    """Generate documentation (runs generate_summary)."""
+    repo_path = await _resolve_path(repo_id)
+    if not repo_path:
+        raise HTTPException(status_code=409, detail={"code": "NOT_READY", "message": "Repository not yet cloned/indexed."})
+    summary = generate_summary(repo_path)
+    return [{"id": "doc-1", "doc_type": "overview", "title": "Overview", "content": summary, "format": "markdown", "created_at": _now_iso(), "updated_at": _now_iso()}]
+
+
+@router.get("/{repo_id}/export")
+async def export_repo(repo_id: str, format: str = "json"):
+    """Export repository analysis."""
+    repo_path = await _resolve_path(repo_id)
+    if not repo_path:
+        raise _not_found()
+    stats = get_language_stats(repo_path)
+    if format == "markdown":
+        lines = [f"# Repository Analysis\n"]
+        for lang, data in (stats if isinstance(stats, dict) else {}).items():
+            lines.append(f"- **{lang}**: {data.get('files', 0)} files, {data.get('lines', 0)} lines")
+        return "\n".join(lines)
+    return {"repository_id": repo_id, "language_stats": stats}
     """Full-text search across repository source files."""
     repo_path = await _resolve_path(repo_id)
     if not repo_path:
