@@ -136,7 +136,6 @@ async def create_repository(data: dict):
         try:
             from core.database import get_db_context
             from models.repository import Repository, RepositoryType, RepositoryStatus
-            import uuid as _uuid
 
             async with get_db_context() as db:
                 repo_type_str = data.get("repository_type", "local")
@@ -145,11 +144,10 @@ async def create_repository(data: dict):
                 except ValueError:
                     repo_type = RepositoryType.LOCAL
 
-                ws_id_str = data.get("workspace_id", "")
-                ws_uuid = _uuid.UUID(ws_id_str) if ws_id_str else _uuid.uuid4()
+                ws_id_str = data.get("workspace_id", "") or str(uuid4())
 
                 repo = Repository(
-                    workspace_id=ws_uuid,
+                    workspace_id=ws_id_str,
                     name=data.get("name", "Unnamed"),
                     description=data.get("description", ""),
                     repository_type=repo_type,
@@ -191,12 +189,10 @@ async def clone_repository(data: dict):
         try:
             from core.database import get_db_context
             from models.repository import Repository, RepositoryType, RepositoryStatus
-            import uuid as _uuid
 
             async with get_db_context() as db:
-                ws_uuid = _uuid.UUID(workspace_id) if workspace_id else _uuid.uuid4()
                 repo = Repository(
-                    workspace_id=ws_uuid,
+                    workspace_id=workspace_id or str(uuid4()),
                     name=repo_name,
                     description=f"Cloned from {source_url}",
                     repository_type=RepositoryType.GITHUB,
@@ -260,7 +256,7 @@ async def get_repository(repo_id: str):
 
             async with get_db_context() as db:
                 result = await db.execute(
-                    select(Repository).where(Repository.id == _uuid.UUID(repo_id))
+                    select(Repository).where(Repository.id == repo_id)
                 )
                 repo = result.scalar_one_or_none()
             if repo:
@@ -287,7 +283,7 @@ async def delete_repository(repo_id: str):
 
             async with get_db_context() as db:
                 result = await db.execute(
-                    select(Repository).where(Repository.id == _uuid.UUID(repo_id))
+                    select(Repository).where(Repository.id == repo_id)
                 )
                 repo = result.scalar_one_or_none()
                 if repo:
@@ -320,7 +316,7 @@ async def analyze_repo(repo_id: str):
 
             async with get_db_context() as db:
                 result = await db.execute(
-                    select(Repository).where(Repository.id == _uuid.UUID(repo_id))
+                    select(Repository).where(Repository.id == repo_id)
                 )
                 repo = result.scalar_one_or_none()
                 if repo:
@@ -351,7 +347,7 @@ async def analyze_repo(repo_id: str):
 
             async with get_db_context() as db:
                 res = await db.execute(
-                    select(Repository).where(Repository.id == _uuid.UUID(repo_id))
+                    select(Repository).where(Repository.id == repo_id)
                 )
                 repo = res.scalar_one_or_none()
                 if repo:
@@ -436,7 +432,7 @@ async def _resolve_path(repo_id: str) -> str:
 
             async with get_db_context() as db:
                 res = await db.execute(
-                    select(Repository).where(Repository.id == _uuid.UUID(repo_id))
+                    select(Repository).where(Repository.id == repo_id)
                 )
                 r = res.scalar_one_or_none()
                 if r and r.local_path:
@@ -446,4 +442,5 @@ async def _resolve_path(repo_id: str) -> str:
 
     entry = repositories_store.get(repo_id)
     return entry.get("path", "") if entry else ""
+
 
