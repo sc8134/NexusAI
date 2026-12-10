@@ -77,7 +77,7 @@ class JobRegistry:
     def register_handler(self, job_type: JobType, handler: Callable):
         """Register a handler for a job type."""
         self._handlers[job_type] = handler
-        logger.info("job_handler_registered", job_type=job_type.value)
+        logger.info("job_handler_registered job_type=%s", job_type.value)
     
     def get_handler(self, job_type: JobType) -> Optional[Callable]:
         """Get handler for job type."""
@@ -136,7 +136,7 @@ class JobRegistry:
             _defer_until=defer_until,
         )
         
-        logger.info("job_enqueued", job_id=job_id, job_type=job_type.value)
+        logger.info("job_enqueued job_id=%s job_type=%s", job_id, job_type.value)
         return job_id
     
     async def enqueue_document_processing(

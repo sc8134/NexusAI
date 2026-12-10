@@ -126,7 +126,7 @@ class DesktopSyncService:
             session.add(client)
             await session.commit()
             await session.refresh(client)
-            logger.info("desktop_client_registered", client_id=str(client.id), user_id=str(user_id))
+            logger.info("desktop_client_registered client_id=%s user_id=%s", str(client.id), str(user_id))
             return client
     
     async def heartbeat(
@@ -208,7 +208,7 @@ class DesktopSyncService:
             await session.commit()
             await session.refresh(folder)
             
-            logger.info("watched_folder_added", folder_id=str(folder.id), path=str(path_obj))
+            logger.info("watched_folder_added folder_id=%s path=%s", str(folder.id), str(path_obj))
             return folder
     
     async def scan_watched_folder(
@@ -413,7 +413,7 @@ class DesktopSyncService:
                         progress_callback(i + 1, len(pending_items))
                         
                 except Exception as e:
-                    logger.error("sync_item_failed", item_id=str(item.id), error=str(e))
+                    logger.error("sync_item_failed item_id=%s error=%s", str(item.id), str(e))
                     item.status = SyncStatus.ERROR
                     item.error_message = str(e)
                     item.retry_count += 1
@@ -477,11 +477,11 @@ class DesktopSyncService:
                     workspace_id=workspace_id,
                 )
             except Exception as e:
-                logger.warning("document_processing_failed", doc_id=str(doc.id), error=str(e))
+                logger.warning("document_processing_failed doc_id=%s error=%s", str(doc.id), str(e))
             
             return doc
         except Exception as e:
-            logger.error("document_upload_failed", error=str(e))
+            logger.error("document_upload_failed error=%s", str(e))
             return None
     
     async def get_sync_stats(self, client_id: UUID) -> Dict[str, Any]:

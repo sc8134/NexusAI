@@ -1025,7 +1025,7 @@ class RepositoryParser:
             try:
                 size = file_path.stat().st_size
                 if size > max_file_size:
-                    logger.debug("skipping_large_file", path=str(file_path), size=size)
+                    logger.debug("skipping_large_file path=%s", str(file_path), size=size)
                     continue
             except OSError:
                 continue
@@ -1037,7 +1037,7 @@ class RepositoryParser:
                 # Binary file
                 continue
             except Exception as e:
-                logger.warning("failed_to_read_file", path=str(file_path), error=str(e))
+                logger.warning("failed_to_read_file path=%s", str(file_path), error=str(e))
                 continue
 
             # Parse
@@ -1046,9 +1046,9 @@ class RepositoryParser:
                 parsed.relative_path = str(file_path.relative_to(repo_path))
                 parsed_files.append(parsed)
             except Exception as e:
-                logger.warning("failed_to_parse_file", path=str(file_path), error=str(e))
+                logger.warning("failed_to_parse_file path=%s", str(file_path), error=str(e))
 
-        logger.info("repository_parsed", repo_path=str(repo_path), file_count=len(parsed_files))
+        logger.info("repository_parsed repo_path=%s", str(repo_path), file_count=len(parsed_files))
         return parsed_files
 
 
@@ -1062,3 +1062,4 @@ def get_repository_parser() -> RepositoryParser:
     if _repository_parser is None:
         _repository_parser = RepositoryParser()
     return _repository_parser
+

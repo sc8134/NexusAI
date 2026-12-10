@@ -719,7 +719,7 @@ class VectorSearchService:
                 return True
                 
             except Exception as e:
-                logger.error("hnsw_index_creation_failed", error=str(e))
+                logger.error("hnsw_index_creation_failed error=%s", str(e))
                 await session.rollback()
                 return False
     
@@ -767,3 +767,4 @@ def get_vector_search_service(
     if _vector_search_service is None:
         _vector_search_service = VectorSearchService(config, embedding_service)
     return _vector_search_service
+

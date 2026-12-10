@@ -44,14 +44,14 @@ async def startup(ctx: dict[str, Any]):
     registry.register_handler(JobType.BULK_PROCESS, bulk_process_job)
     registry.register_handler(JobType.HEALTH_CHECK, health_check_job)
     
-    logger.info("worker_started", worker_id=ctx.get("worker_id"))
+    logger.info("worker_started worker_id=%s", ctx.get("worker_id"))
 
 
 async def shutdown(ctx: dict[str, Any]):
     """Worker shutdown - cleanup connections."""
     registry = get_job_registry()
     await registry.close()
-    logger.info("worker_shutdown", worker_id=ctx.get("worker_id"))
+    logger.info("worker_shutdown worker_id=%s", ctx.get("worker_id"))
 
 
 async def process_document_job(
@@ -74,7 +74,7 @@ async def process_document_job(
     doc_uuid = UUID(document_id)
     ws_uuid = UUID(workspace_id)
     
-    logger.info("job_started", job_id=job_id, job_type="process_document", document_id=document_id)
+    logger.info("job_started job_id=%s job_type=%s document_id=%s", job_id, "process_document", document_id)
     
     # Update job status
     registry = get_job_registry()
@@ -139,7 +139,7 @@ async def process_document_job(
             }
             
     except Exception as e:
-        logger.exception("job_exception", job_id=job_id, document_id=document_id, error=str(e))
+        logger.exception("job_exception job_id=%s document_id=%s error=%s", job_id, document_id, str(e))
         
         # Mark document as failed
         try:
@@ -156,7 +156,7 @@ async def process_document_job(
                 )
                 await session.commit()
         except Exception as db_error:
-            logger.error("failed_to_update_document_status", error=str(db_error))
+            logger.error("failed_to_update_document_status error=%s", str(db_error))
         
         registry.update_job_status(job_id, JobStatus.FAILED, error=str(e))
         
@@ -165,7 +165,7 @@ async def process_document_job(
         if job and job.retry_count < job.max_retries:
             job.retry_count += 1
             registry.update_job_status(job_id, JobStatus.RETRYING)
-            logger.info("job_retrying", job_id=job_id, attempt=job.retry_count)
+            logger.info("job_retrying job_id=%s attempt=%s", job_id, job.retry_count)
             raise Retry(defer=5 * job.retry_count)  # Exponential backoff
         
         return {
@@ -185,7 +185,7 @@ async def reprocess_document_job(
     doc_uuid = UUID(document_id)
     ws_uuid = UUID(workspace_id)
     
-    logger.info("job_started", job_id=job_id, job_type="reprocess_document", document_id=document_id)
+    logger.info("job_started job_id=%s job_type=%s document_id=%s", job_id, "reprocess_document", document_id)
     
     registry = get_job_registry()
     registry.update_job_status(job_id, JobStatus.RUNNING)
@@ -204,7 +204,7 @@ async def reprocess_document_job(
             return {"success": False, "error": result.error}
             
     except Exception as e:
-        logger.exception("reprocess_job_failed", job_id=job_id, error=str(e))
+        logger.exception("reprocess_job_failed job_id=%s error=%s", job_id, str(e))
         registry.update_job_status(job_id, JobStatus.FAILED, error=str(e))
         raise
 
@@ -217,7 +217,7 @@ async def delete_document_job(
     job_id = ctx.get("job_id", "unknown")
     doc_uuid = UUID(document_id)
     
-    logger.info("job_started", job_id=job_id, job_type="delete_document", document_id=document_id)
+    logger.info("job_started job_id=%s job_type=%s document_id=%s", job_id, "delete_document", document_id)
     
     registry = get_job_registry()
     registry.update_job_status(job_id, JobStatus.RUNNING)
@@ -231,7 +231,7 @@ async def delete_document_job(
         return {"success": True, "deleted_chunks": deleted_count}
         
     except Exception as e:
-        logger.exception("delete_job_failed", job_id=job_id, error=str(e))
+        logger.exception("delete_job_failed job_id=%s error=%s", job_id, str(e))
         registry.update_job_status(job_id, JobStatus.FAILED, error=str(e))
         raise
 
@@ -246,7 +246,7 @@ async def bulk_process_job(
     ws_uuid = UUID(workspace_id)
     doc_uuids = [UUID(d) for d in document_ids]
     
-    logger.info("job_started", job_id=job_id, job_type="bulk_process", count=len(doc_uuids))
+    logger.info("job_started job_id=%s job_type=%s count=%s", job_id, "bulk_process", len(doc_uuids))
     
     registry = get_job_registry()
     registry.update_job_status(job_id, JobStatus.RUNNING)
@@ -429,3 +429,4 @@ async def run_worker():
 
 if __name__ == "__main__":
     asyncio.run(run_worker())
+

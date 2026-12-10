@@ -566,7 +566,7 @@ class TextChunker:
         chunker = self._chunkers.get(strategy)
         
         if not chunker:
-            logger.warning("unknown_strategy_fallback", strategy=strategy)
+            logger.warning("unknown_strategy_fallback strategy=%s", strategy)
             chunker = self._chunkers[ChunkingStrategy.RECURSIVE]
         
         # Auto-detect markdown for markdown strategy
@@ -637,3 +637,4 @@ def get_text_chunker(config: Optional[ChunkConfig] = None) -> TextChunker:
     if _text_chunker is None:
         _text_chunker = TextChunker(config)
     return _text_chunker
+

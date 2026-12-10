@@ -132,7 +132,7 @@ class OllamaLLMProvider(LLMProvider):
         try:
             await client.show(self.config.model)
         except ollama.ResponseError:
-            logger.info("pulling_ollama_model", model=self.config.model)
+            logger.info("pulling_ollama_model model=%s", self.config.model)
             await client.pull(self.config.model)
 
     @property
@@ -204,7 +204,7 @@ class OllamaLLMProvider(LLMProvider):
             )
 
         except Exception as exc:
-            logger.error("ollama_chat_failed", model=self.config.model, error=str(exc))
+            logger.error("ollama_chat_failed model=%s error=%s", self.config.model, str(exc))
             raise ExternalServiceError(
                 service="ollama",
                 message=f"Chat generation failed: {exc}",
@@ -244,7 +244,7 @@ class OllamaLLMProvider(LLMProvider):
                 )
 
         except Exception as exc:
-            logger.error("ollama_stream_chat_failed", model=self.config.model, error=str(exc))
+            logger.error("ollama_stream_chat_failed model=%s error=%s", self.config.model, str(exc))
             raise ExternalServiceError(
                 service="ollama",
                 message=f"Stream chat failed: {exc}",
@@ -342,7 +342,7 @@ class LLMService:
         self.config.model = model
         self._provider.config.model = model
         self._provider._model_info = None
-        logger.info("llm_model_changed", model=model)
+        logger.info("llm_model_changed model=%s", model)
 
 
 # Singleton instance
