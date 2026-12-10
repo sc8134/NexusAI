@@ -12,7 +12,7 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 
 from core.mode import is_mock_mode
 from engine.repository_analyzer import (
@@ -178,8 +178,8 @@ async def create_repository(data: dict):
 
 
 @router.post("/clone", status_code=201)
-async def clone_repository(data: dict):
-    """Accept a clone request; store with status 'cloning'."""
+async def clone_repository(data: dict, background_tasks: BackgroundTasks):
+    """Accept a clone request; store with status 'cloning' then git clone in background."""
     source_url: str = data.get("source_url", data.get("url", ""))
     repo_name = source_url.rstrip("/").split("/")[-1].replace(".git", "") or "cloned-repo"
     branch = data.get("branch", "main")
@@ -204,6 +204,8 @@ async def clone_repository(data: dict):
                 db.add(repo)
                 await db.commit()
                 await db.refresh(repo)
+            repo_id = str(repo.id)
+            background_tasks.add_task(_clone_and_index, repo_id, source_url, branch, workspace_id)
             return _orm_to_dict(repo)
         except Exception as exc:
             logger.warning("clone_repository real-mode error, using mock: %s", exc)
@@ -412,8 +414,94 @@ async def generate_docs(repo_id: str):
     """Generate a plain-text summary for the repository."""
     repo_path = await _resolve_path(repo_id)
     if not repo_path:
+        # Check if it's still cloning
+        if not is_mock_mode():
+            try:
+                from core.database import get_db_context
+                from models.repository import Repository
+                from sqlalchemy import select
+                async with get_db_context() as db:
+                    repo = (await db.execute(select(Repository).where(Repository.id == repo_id))).scalar_one_or_none()
+                if repo and repo.status.value == "cloning":
+                    raise HTTPException(status_code=409, detail={"code": "STILL_CLONING", "message": "Repository is still being cloned. Please wait."})
+            except HTTPException:
+                raise
+            except Exception:
+                pass
         raise _not_found()
     return {"summary": generate_summary(repo_path)}
+
+
+# ---------------------------------------------------------------------------
+# Background: git clone + analyze
+# ---------------------------------------------------------------------------
+
+async def _clone_and_index(repo_id: str, source_url: str, branch: str, workspace_id: str) -> None:
+    """Clone the repo to disk then run analysis and mark indexed."""
+    import os
+    import subprocess
+    from core.database import get_db_context
+    from models.repository import Repository, RepositoryStatus
+    from sqlalchemy import select
+
+    # Clone destination: backend/storage/repos/<repo_id>
+    storage_root = os.path.join(os.path.dirname(__file__), "..", "..", "storage", "repos")
+    os.makedirs(storage_root, exist_ok=True)
+    clone_path = os.path.abspath(os.path.join(storage_root, repo_id))
+
+    try:
+        # Run git clone
+        logger.info("Cloning %s → %s", source_url, clone_path)
+        result = subprocess.run(
+            ["git", "clone", "--branch", branch, "--depth", "1", source_url, clone_path],
+            capture_output=True, text=True, timeout=300
+        )
+        if result.returncode != 0:
+            # Try without branch (default branch)
+            result = subprocess.run(
+                ["git", "clone", "--depth", "1", source_url, clone_path],
+                capture_output=True, text=True, timeout=300
+            )
+        if result.returncode != 0:
+            raise RuntimeError(f"git clone failed: {result.stderr}")
+
+        # Get HEAD commit hash
+        commit = subprocess.run(
+            ["git", "-C", clone_path, "rev-parse", "HEAD"],
+            capture_output=True, text=True
+        ).stdout.strip()
+
+        # Run analysis
+        analysis = analyze_repository(clone_path, workspace_id)
+        file_count = analysis.get("file_count", 0)
+        total_lines = analysis.get("line_count", 0)
+        language_stats = analysis.get("languages", {})
+
+        # Update DB
+        async with get_db_context() as db:
+            repo = (await db.execute(select(Repository).where(Repository.id == repo_id))).scalar_one_or_none()
+            if repo:
+                repo.local_path = clone_path
+                repo.commit_hash = commit
+                repo.status = RepositoryStatus.INDEXED
+                repo.file_count = file_count
+                repo.total_lines = total_lines
+                repo.language_stats = language_stats
+                repo.indexed_at = datetime.now(timezone.utc)
+                await db.commit()
+                logger.info("Repo %s cloned and indexed (%s files)", repo_id, file_count)
+
+    except Exception as exc:
+        logger.error("Clone failed for repo %s: %s", repo_id, exc)
+        try:
+            async with get_db_context() as db:
+                repo = (await db.execute(select(Repository).where(Repository.id == repo_id))).scalar_one_or_none()
+                if repo:
+                    repo.status = RepositoryStatus.FAILED
+                    repo.error_message = str(exc)
+                    await db.commit()
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------------------
