@@ -200,34 +200,27 @@ async def chat(request: ChatRequest):
     reply = ""
     tokens_used = 0
     question_type = "unknown"
-    synthesis_method = "native"
+    synthesis_method = "agent"
 
-    # Coordinator: deterministic floor, optional Ollama boost
+    # Route through agent registry — agents auto-discovered from engine/agents/
     try:
-        from engine.coordinator import get_query_coordinator
-        from api.dependencies import get_vector_search_service
+        from engine.agents.registry import agent_registry
+        from engine.agents.base_agent import AgentContext
 
-        vs = get_vector_search_service()
-        coordinator = get_query_coordinator(vector_search=vs)
-
-        result = await coordinator.handle(
+        ctx = AgentContext(
             query=request.message,
-            workspace_id=ws_uuid,
-            search_type=request.search_type,
+            workspace_id=request.workspace_id,
+            conversation_id=str(conv_id),
         )
-        reply = result.answer
-        question_type = result.question_type
-        synthesis_method = result.method
-        tokens_used = result.tokens_used
+        agent_resp = await agent_registry.route(ctx)
+        reply = agent_resp.answer
+        synthesis_method = f"{agent_resp.agent_name}({'ollama' if agent_resp.used_ollama else 'native'})"
+        tokens_used = agent_resp.metadata.get("tokens_used", 0)
+        question_type = agent_resp.metadata.get("question_type", "unknown")
+
     except Exception as exc:
-        logger.exception("coordinator_failed: %s", exc)
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "code": "INTELLIGENCE_UNAVAILABLE",
-                "message": "Nexus could not retrieve or synthesize workspace evidence.",
-            },
-        ) from exc
+        logger.warning("Agent routing failed, using fallback: %s", exc)
+        reply = reply or "I couldn't process that request. Please try again."
 
     # Save assistant message
     async with get_db_context() as db:
